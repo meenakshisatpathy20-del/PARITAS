@@ -1,8 +1,9 @@
 import { runCheck, labDataset, scoreLab, lookup, money, fmtTime, deployName, LEAK_TYPES, toCSV } from './engine/index.js';
+import { LiveStore, labEvents, applyEvent } from './engine/live.js';
 
 const $app = document.getElementById('app');
 const $strip = document.getElementById('strip');
-const VIEWS = ['home', 'check', 'trace', 'resolve', 'lab'];
+const VIEWS = ['home', 'check', 'live', 'trace', 'resolve', 'lab'];
 
 const state = {
   files: { orders: null, payments: null, deploys: null },   // { name, text }
@@ -14,7 +15,8 @@ const state = {
   query: '',
   found: null,
   lab: null,             // { data, report, score, revealed }
-  labRuns: 0, labCaught: 0, labTotal: 0
+  labRuns: 0, labCaught: 0, labTotal: 0,
+  live: { mode: null, summary: null, store: null, sim: null, poll: null }   // mode: 'server' | 'browser'
 };
 
 // ---------- helpers ----------
@@ -42,8 +44,8 @@ const view = () => { const v = location.hash.slice(1); return VIEWS.includes(v) 
 const go = (v) => { if (location.hash !== '#' + v) location.hash = v; else render(); };
 
 // ---------- running a check ----------
-function run(texts, source) {
-  const res = runCheck({ ...texts, overrides: state.overrides });
+function run(texts, source, extra = {}) {
+  const res = runCheck({ ...texts, overrides: { ...state.overrides, ...extra } });
   if (!res.ok) { state.problems = res; render(); return false; }
   state.problems = null;
   state.report = res.report;
@@ -168,7 +170,7 @@ function historySection() {
   const h = loadHistory();
   if (!h.length) return '';
   const when = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const src = { upload: 'Your files', sample: 'Sample day', lab: 'Blind Lab day' };
+  const src = { upload: 'Your files', sample: 'Sample day', lab: 'Blind Lab day', live: 'Live mode' };
   return `<section class="card stack" style="gap:12px">
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center">
       <h2 style="font-size:17px">Recent checks <span class="muted" style="font-weight:500;font-size:13px">· totals only, saved on this device</span></h2>
@@ -481,11 +483,175 @@ function viewLab() {
 }
 
 // ---------- render ----------
+// ---------- Live mode ----------
+// With the Paritas server (npm start): gateway webhooks, your app and your CI send events to /api/*.
+// Without it (static hosting, or the single-file build): the same engine runs in the browser.
+async function liveDetect() {
+  const L = state.live;
+  if (L.mode) return;
+  try {
+    if (!/^https?:$/.test(location.protocol)) throw new Error('no server');
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
+    const r = await fetch('api/health', { signal: ctl.signal, cache: 'no-store' }); clearTimeout(t);
+    const j = await r.json();
+    L.mode = j && j.service === 'paritas' ? 'server' : 'browser';
+  } catch { L.mode = 'browser'; }
+  if (L.mode === 'browser' && !L.store) L.store = new LiveStore();
+}
+
+async function liveRefresh() {
+  const L = state.live;
+  let next;
+  if (L.mode === 'server') {
+    try { next = await (await fetch('api/live', { cache: 'no-store' })).json(); } catch { return; }
+  } else if (L.store) {
+    next = { ...L.store.summary(), simulation: L.sim ? { running: !!L.sim.timer, sent: L.sim.sent, total: L.sim.total } : null, security: null };
+  } else return;
+  const changed = !L.summary || next.version !== L.summary.version || JSON.stringify(next.simulation) !== JSON.stringify(L.summary.simulation);
+  L.summary = next;
+  if (changed && view() === 'live') $app.innerHTML = viewLive();
+}
+
+async function liveStart() {
+  const L = state.live;
+  if (L.poll) return;
+  L.poll = setInterval(liveRefresh, 1000);
+  await liveDetect();
+  await liveRefresh();
+  if (view() === 'live') $app.innerHTML = viewLive();
+}
+function liveStop() { const L = state.live; if (L.poll) { clearInterval(L.poll); L.poll = null; } }
+
+async function liveSimulate() {
+  const L = state.live;
+  await liveDetect();
+  if (L.mode === 'server') {
+    try { await fetch('api/simulate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); } catch { toast('Could not reach the Paritas server.'); }
+  } else {
+    if (L.sim?.timer) clearInterval(L.sim.timer);
+    L.store.reset();
+    const { events } = labEvents(Math.floor(Math.random() * 1e9));
+    L.sim = { total: events.length, sent: 0, timer: null };
+    L.sim.timer = setInterval(() => {
+      for (let i = 0; i < 8 && L.sim.sent < events.length; i++) applyEvent(L.store, events[L.sim.sent++]);
+      if (L.sim.sent >= events.length) { clearInterval(L.sim.timer); L.sim.timer = null; }
+    }, 120);
+  }
+  toast('Streaming a sale day: watch the events arrive');
+  liveRefresh();
+}
+
+async function liveReset() {
+  const L = state.live;
+  if (L.mode === 'server') {
+    const r = await fetch('api/reset', { method: 'POST' }).catch(() => null);
+    if (!r || !r.ok) { toast(r && r.status === 401 ? 'This server needs an API key to reset.' : 'Could not reach the Paritas server.'); return; }
+  } else if (L.store) { if (L.sim?.timer) clearInterval(L.sim.timer); L.sim = null; L.store.reset(); }
+  L.summary = null; toast('Live data cleared'); liveRefresh();
+}
+
+async function liveOpen() {
+  const L = state.live;
+  let texts;
+  if (L.mode === 'server') {
+    const r = await fetch('api/export', { cache: 'no-store' }).catch(() => null);
+    if (!r || !r.ok) { toast(r && r.status === 401 ? 'This server needs an API key to export.' : 'Could not reach the Paritas server.'); return; }
+    texts = await r.json();
+  } else texts = L.store.texts();
+  state.files = { orders: { name: 'live-orders', text: texts.ordersText }, payments: { name: 'live-payments', text: texts.paymentsText }, deploys: texts.deploysText ? { name: 'live-deploys', text: texts.deploysText } : null };
+  if (run(texts, 'live', { ordersMinor: true, paymentsMinor: true })) go('trace');
+}
+
+function viewLive() {
+  const L = state.live, S = L.summary;
+  const cur2 = S?.currency ?? 'INR';
+  const mm = (v) => money(v, cur2);
+  const sim = S?.simulation;
+  const modePill = !L.mode ? '<span class="pill pill-locked">● Connecting…</span>'
+    : L.mode === 'server' ? '<span class="pill pill-good">● Paritas server connected · receiving events</span>'
+    : '<span class="pill pill-warn">● Browser demo · no Paritas server on this host</span>';
+  const origin = /^https?:$/.test(location.protocol) ? location.origin + location.pathname.replace(/[^/]*$/, '') : 'https://YOUR-PARITAS-SERVER/';
+  const kpi = (label, value, tone = '') => `<div class="kpi"><small>${label}</small><b class="${tone}">${value}</b></div>`;
+  const feed = S?.feed ?? [];
+  const kindTag = { order: 'ORDER', payment: 'PAYMENT', deploy: 'DEPLOY' };
+  const causes = S?.causes ?? [];
+  const endpoints = [
+    ['Razorpay webhook', 'api/webhooks/razorpay', 'Dashboard → Webhooks: payment.captured, payment.failed, refund.processed'],
+    ['Stripe webhook', 'api/webhooks/stripe', 'Developers → Webhooks: payment_intent.*, charge.refunded'],
+    ['Your app: orders', 'api/orders', 'POST when an order is created, paid or refunded'],
+    ['Your CI: deploys', 'api/deploys', 'POST after every deploy so Paritas can name the one that broke things']
+  ];
+  const ciSnippet = `curl -X POST ${origin}api/deploys \\\n  -H "content-type: application/json" \\\n  -d '{"service":"checkout-api","version":"v2.7"}'`;
+  return `<div class="stack">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:flex-end">
+      <div style="display:flex;flex-direction:column;gap:6px;max-width:760px">
+        <span class="kicker">LIVE MODE</span>
+        <h1 style="font-size:32px;font-weight:800">Catch leaks while the sale is still running</h1>
+        <p class="muted" style="margin:0">Point your gateway webhooks, your app and your CI at Paritas. Every event re-runs the J.A.R.V.I.S. engine, so a broken deploy shows up in minutes, not at month-end reconciliation.</p>
+      </div>
+      ${modePill}
+    </div>
+
+    <div class="card" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+      <div style="display:flex;flex-wrap:wrap;gap:10px">
+        <button class="btn btn-primary btn-lg" data-action="live-sim" ${sim?.running ? 'disabled' : ''}>${sim?.running ? 'Streaming…' : 'Send test events'}</button>
+        <button class="btn btn-lg" data-action="live-open" ${S?.ready ? '' : 'disabled'}>Open full trace →</button>
+        <button class="link-btn" data-action="live-reset" style="font-size:13px">Clear live data</button>
+      </div>
+      <span class="muted" style="font-size:13px">${sim ? (sim.running ? `Streaming event ${sim.sent} of ${sim.total} from a simulated sale day with hidden faults` : `Done: ${sim.total} events streamed`) : 'Test events replay a sale day with 2–3 hidden payment bugs and decoy deploys.'}</span>
+    </div>
+    ${sim?.running ? `<div class="progress"><span style="width:${Math.round((sim.sent / sim.total) * 100)}%"></span></div>` : ''}
+
+    <div class="kpis">
+      ${kpi('EVENTS RECEIVED', S ? S.received.toLocaleString('en-IN') : '0')}
+      ${kpi('MONEY AT RISK', S?.ready ? mm(S.totalAmount) : '—', S?.ready && S.totalCount ? 'red' : '')}
+      ${kpi('OPEN ISSUES', S?.ready ? S.totalCount : '—', S?.ready && S.totalCount ? 'red' : '')}
+      ${kpi('ROOT CAUSES', S?.ready ? causes.length : '—')}
+    </div>
+
+    <div class="live-grid">
+      <section class="card stack" style="gap:10px">
+        <h2 style="font-size:17px">Incoming events</h2>
+        ${feed.length ? `<ul class="feed">${feed.map((e) => `<li><span class="tag tag-${e.kind}">${kindTag[e.kind]}</span><span class="mono feed-id">${esc(e.id)}</span><span class="feed-text">${esc(e.text)}</span><span class="feed-amt mono">${e.amount !== null && e.amount !== undefined ? money(e.amount, e.currency || cur2) : ''}</span><small class="muted">${esc(e.source)}</small></li>`).join('')}</ul>`
+          : '<p class="muted" style="margin:0">No events yet. Click <b>Send test events</b>, or connect a webhook below.</p>'}
+      </section>
+      <section class="card stack" style="gap:12px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><h2 style="font-size:17px">Root cause right now</h2><span class="badge-dark" style="font-size:12px;padding:5px 10px">J.A.R.V.I.S. engine</span></div>
+        ${!S?.ready ? '<p class="muted" style="margin:0">Waiting for orders and payments…</p>'
+          : !causes.length ? `<p class="callout" style="margin:0">${S.totalCount ? 'Issues found, but no single cause stands out yet.' : 'No leaks so far. Money and orders match.'}</p>`
+          : causes.slice(0, 4).map((c) => `<div class="live-cause"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="pill conf-${c.confidence.split(' ')[0]}">${esc(c.confidence)}</span><span class="muted" style="font-size:13px">${plural(c.count, 'issue')} · ${mm(c.amount)}</span></div><b>${esc(c.title)}</b></div>`).join('')}
+        ${S?.ruledOut?.filter((x) => x.clean).length ? `<p class="muted" style="margin:0;font-size:13px">Ruled out: ${S.ruledOut.filter((x) => x.clean).map((x) => `<span class="mono">${esc(deployName(x.deploy))}</span>`).join(', ')} (no rise in issues after them)</p>` : ''}
+      </section>
+    </div>
+
+    <section class="card stack" style="gap:14px">
+      <h2 style="font-size:17px">Connect your stack</h2>
+      ${L.mode === 'browser' ? '<p class="callout callout-amber" style="margin:0">This copy is running without the Paritas server, so it can\'t receive webhooks. Run <span class="mono">npm start</span> (Node 18+, no dependencies) and these URLs go live.</p>' : ''}
+      <div class="table-wrap"><table style="min-width:720px">
+        <thead><tr><th>SOURCE</th><th>URL (POST)</th><th>SET UP</th><th></th></tr></thead>
+        <tbody>${endpoints.map(([n, path, how]) => `<tr><td><b>${n}</b></td><td class="mono" style="font-size:12.5px">${esc(origin + path)}</td><td class="muted" style="font-size:13px">${how}</td><td><button class="link-btn" data-copy-text="${esc(origin + path)}" style="font-size:13px">Copy</button></td></tr>`).join('')}</tbody>
+      </table></div>
+      <div class="live-grid">
+        <div class="stack" style="gap:8px"><b style="font-size:14px">Add one line to your deploy pipeline</b><pre class="code">${esc(ciSnippet)}</pre><button class="btn" data-copy-text="${esc(ciSnippet)}">Copy command</button></div>
+        <div class="stack" style="gap:8px"><b style="font-size:14px">Security</b>
+          <ul class="muted" style="margin:0;padding-left:18px;font-size:14px;line-height:1.7">
+            <li>Razorpay signatures are checked when <span class="mono">RAZORPAY_WEBHOOK_SECRET</span> is set${S?.security ? (S.security.razorpaySigned ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
+            <li>Stripe signatures are checked when <span class="mono">STRIPE_WEBHOOK_SECRET</span> is set${S?.security ? (S.security.stripeSigned ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
+            <li>Your app and CI send <span class="mono">Authorization: Bearer</span> with <span class="mono">PARITAS_API_KEY</span>${S?.security ? (S.security.apiKey ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
+            <li>The dashboard shows totals only: no customer emails or phone numbers.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </div>`;
+}
+
 function render() {
   const v = view();
   document.querySelectorAll('.tabs a').forEach((a) => { if (a.dataset.tab === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   strip(v);
-  $app.innerHTML = { home: viewHome, check: viewCheck, trace: viewTrace, resolve: viewResolve, lab: viewLab }[v]();
+  $app.innerHTML = { home: viewHome, check: viewCheck, live: viewLive, trace: viewTrace, resolve: viewResolve, lab: viewLab }[v]();
+  if (v === 'live') liveStart(); else liveStop();
 }
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 
@@ -533,12 +699,16 @@ $app.addEventListener('click', (e) => {
   if (!t) return;
   const a = t.dataset.action;
   if (t.dataset.leak) { state.openLeak = state.openLeak === t.dataset.leak ? null : t.dataset.leak; render(); if (state.openLeak) document.getElementById('rows')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (t.dataset.copyText) { copy(t.dataset.copyText, 'Copied'); return; }
   if (t.dataset.gotoCause) { document.getElementById('cause-' + t.dataset.gotoCause)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (t.dataset.lookup) { doLookup(t.dataset.lookup); return; }
   if (t.dataset.copyFix) { const c = state.report.trace.causes.find((x) => String(x.rank) === t.dataset.copyFix); copy(c.fix, 'Fix copied'); return; }
   switch (a) {
     case 'sample': loadSample(); break;
     case 'run': runUploaded(); break;
+    case 'live-sim': liveSimulate(); break;
+    case 'live-reset': liveReset(); break;
+    case 'live-open': liveOpen(); break;
     case 'clear-history': try { localStorage.removeItem(HISTORY_KEY); } catch { /* ignore */ } render(); toast('History cleared'); break;
     case 'download-sample': {
       const d = labDataset(...SAMPLE);

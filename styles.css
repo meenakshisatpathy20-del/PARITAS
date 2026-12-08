@@ -180,3 +180,26 @@ pre.code{margin:0;background:var(--navy);color:#dbe6ff;border-radius:12px;paddin
 .node-root .node-state{color:var(--red-ink)}
 .node-dep{font-size:11px;color:var(--red-ink);font-weight:600}
 .node-links .link-btn{font-size:12px;font-weight:700}
+/* Live mode */
+.live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#22c55e;margin-left:4px;vertical-align:middle;box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:pulse 1.8s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+@media (prefers-reduced-motion:reduce){.live-dot{animation:none}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.kpi small{font-size:12px;font-weight:700;letter-spacing:.8px;color:var(--muted)}
+.kpi b{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.kpi b.red{color:var(--red)}
+.live-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;align-items:start}
+.progress{height:6px;border-radius:999px;background:var(--line);overflow:hidden}
+.progress span{display:block;height:100%;background:var(--blue);transition:width .3s}
+.feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.feed li{display:grid;grid-template-columns:78px minmax(0,1.1fr) minmax(0,1.2fr) auto 64px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.feed li:last-child{border-bottom:0}
+.feed-id,.feed-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feed-amt{text-align:right;font-weight:600}
+.tag{font-size:10.5px;font-weight:800;letter-spacing:.6px;border-radius:6px;padding:3px 6px;text-align:center}
+.tag-order{background:var(--soft);color:var(--blue-dk)}
+.tag-payment{background:var(--green-bg);color:var(--green-ink)}
+.tag-deploy{background:var(--navy);color:#fff}
+.live-cause{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+@media (max-width:1440px){.header-cta{display:none}}
