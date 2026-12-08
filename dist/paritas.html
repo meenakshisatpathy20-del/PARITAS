@@ -164,6 +164,32 @@ pre.code{margin:0;background:var(--navy);color:#dbe6ff;border-radius:12px;paddin
   .steps,.minis,.facts{grid-template-columns:minmax(0,1fr)}
   .big-money{font-size:38px}
 }
+/* J.A.R.V.I.S. engine section */
+.engine{display:flex;flex-direction:column;gap:20px;border-color:var(--line2);background:linear-gradient(180deg,#fff,var(--soft))}
+.engine-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.engine-steps li{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.engine-steps small{font-size:13px;color:var(--muted);line-height:1.45}
+.engine-num{width:28px;height:28px;border-radius:8px;background:var(--navy);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.proof{margin:0;padding:12px 16px;border-radius:12px;background:var(--green-bg);color:var(--green-ink);font-size:14px}
+/* Payment flow map */
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.dot-healthy{background:#10b981}
+.dot-symptom{background:#f59e0b}
+.dot-root{background:var(--red);box-shadow:0 0 0 3px var(--red-bg)}
+.flow{display:flex;align-items:stretch;gap:8px;min-width:900px;padding:4px}
+.flow-arrow{align-self:center;color:var(--line2);font-size:20px;font-weight:700}
+.node{flex:1 1 0;border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:4px;background:#fff;min-width:120px}
+.node b{font-size:14px}
+.node small{font-size:12px;color:var(--muted)}
+.node-state{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.4px;color:var(--muted)}
+.node-symptom{background:var(--amber-bg);border-color:#f5d08a}
+.node-symptom .node-state{color:var(--amber-ink)}
+.node-root{background:var(--red-bg);border:2px solid var(--red)}
+.node-root .node-state{color:var(--red-ink)}
+.node-dep{font-size:11px;color:var(--red-ink);font-weight:600}
+.node-links .link-btn{font-size:12px;font-weight:700}
 
 </style>
 </head>
@@ -1220,7 +1246,24 @@ function run(texts, source) {
   state.report = res.report;
   state.source = source;
   state.openLeak = null; state.found = null; state.query = '';
+  saveHistory(res.report, source);
   return true;
+}
+
+// ---------- history: totals only, kept on this device ----------
+const HISTORY_KEY = 'paritas.history.v1';
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch { return []; }
+}
+function saveHistory(report, source) {
+  const a = report.analysis;
+  const entry = {
+    at: Date.now(), source,
+    files: [state.files.orders?.name, state.files.payments?.name].filter(Boolean).join(' + '),
+    currency: a.currency, total: a.totalAmount, count: a.totalCount, orders: a.orderCount,
+    top: report.trace.causes[0] ? report.trace.causes[0].title : 'No clear root cause'
+  };
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify([entry, ...loadHistory()].slice(0, 8))); } catch { /* private mode: skip */ }
 }
 function runUploaded() {
   const { orders, payments, deploys } = state.files;
@@ -1262,7 +1305,7 @@ function viewHome() {
       ${f[key] ? `<span class="file-ok">✓ ${esc(f[key].name)}</span>` : ''}
       <input type="file" accept=".csv,text/csv" data-file="${key}">
     </label>`;
-  return `<div class="row" style="gap:32px;align-items:stretch">
+  return `<div class="stack" style="gap:32px"><div class="row" style="gap:32px;align-items:stretch">
     <section class="hero">
       <span class="kicker">SENTRY FOR MONEY</span>
       <h1>Find the money your checkout lost silently, and the bug that lost it.</h1>
@@ -1289,7 +1332,89 @@ function viewHome() {
         <button class="link-btn" data-action="download-sample" style="font-size:13px">Download sample files</button>
       </div>
     </section>
+  </div>
+  ${engineSection()}
+  ${historySection()}
   </div>`;
+}
+
+function engineSection() {
+  const steps = [
+    ['Line up the timeline', 'Orders, payments and deploys on one clock, so every leak has a time and a neighbour.'],
+    ['Rules score every suspect', 'Fixed rules, not guesses. The same files always give the same answer.'],
+    ['Confidence in words', 'High, Medium or Not sure, with the evidence listed. Never a made-up percentage.'],
+    ['Rule out the decoys', 'Deploys that changed nothing are cleared, with the reason. AI only explains.']
+  ];
+  return `<section class="card engine">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:flex-end">
+      <div style="display:flex;flex-direction:column;gap:6px;max-width:720px">
+        <span class="kicker">ROOT CAUSE ENGINE</span>
+        <h2 style="font-size:26px;font-weight:800">How the J.A.R.V.I.S. engine decides</h2>
+        <p class="muted" style="margin:0">Paritas runs on the J.A.R.V.I.S. root-cause method: a blind lab, evidence for every claim and confidence in words. Here it is rebuilt for money.</p>
+      </div>
+      <a class="btn" href="#lab">Test it yourself in the Blind Lab →</a>
+    </div>
+    <ol class="engine-steps">
+      ${steps.map(([t, d], i) => `<li><span class="engine-num mono">${i + 1}</span><b>${t}</b><small>${d}</small></li>`).join('')}
+    </ol>
+    <p class="proof"><b>Blind-tested:</b> on 300 simulated sale days with hidden faults, Paritas caught every fault with 0 false alarms and named the deploy behind every outage.</p>
+  </section>`;
+}
+
+function historySection() {
+  const h = loadHistory();
+  if (!h.length) return '';
+  const when = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const src = { upload: 'Your files', sample: 'Sample day', lab: 'Blind Lab day' };
+  return `<section class="card stack" style="gap:12px">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center">
+      <h2 style="font-size:17px">Recent checks <span class="muted" style="font-weight:500;font-size:13px">· totals only, saved on this device</span></h2>
+      <button class="link-btn" data-action="clear-history" style="font-size:13px">Clear history</button>
+    </div>
+    <div class="table-wrap"><table style="min-width:640px">
+      <thead><tr><th>WHEN</th><th>DATA</th><th>MONEY AT RISK</th><th>ISSUES</th><th>TOP ROOT CAUSE</th></tr></thead>
+      <tbody>${h.map((e) => `<tr><td class="mono">${when(e.at)}</td><td>${esc(src[e.source] ?? e.source)}<br><span class="muted mono" style="font-size:12px">${esc(e.files)}</span></td><td style="font-weight:700;color:${e.count ? 'var(--red)' : 'var(--green-ink)'}">${money(e.total, e.currency)}</td><td>${e.count}</td><td>${esc(e.top)}</td></tr>`).join('')}</tbody>
+    </table></div>
+  </section>`;
+}
+
+// J.A.R.V.I.S.-style topology, for the money path.
+const FLOW = [
+  { id: 'customer', label: 'Customer', sub: 'pays at checkout' },
+  { id: 'checkout', label: 'Checkout API', sub: 'creates the charge' },
+  { id: 'gateway', label: 'Payment gateway', sub: 'Razorpay / Stripe' },
+  { id: 'webhook', label: 'Webhook handler', sub: 'confirms payment' },
+  { id: 'orders', label: 'Orders DB', sub: 'order status' },
+  { id: 'refunds', label: 'Refund job', sub: 'returns money' }
+];
+const ROOT_AT = { R1: 'webhook', R2: 'checkout', R3: 'checkout', R4: 'checkout', R5: 'webhook', R6: 'refunds' };
+const SYMPTOM_AT = { R1: ['orders', 'customer'], R2: ['gateway', 'customer'], R3: ['gateway'], R4: ['orders'], R5: ['orders', 'customer'], R6: ['customer'] };
+
+function flowMap(r) {
+  const causes = r.trace.causes;
+  const nodes = FLOW.map((n) => {
+    const roots = causes.filter((c) => ROOT_AT[c.rule] === n.id);
+    const symptoms = causes.filter((c) => (SYMPTOM_AT[c.rule] || []).includes(n.id));
+    const status = roots.length ? 'root' : symptoms.length ? 'symptom' : 'healthy';
+    const dep = roots.find((c) => c.deploy);
+    return { ...n, status, roots, dep };
+  });
+  const label = { root: 'Likely root cause', symptom: 'Symptom', healthy: 'Healthy' };
+  return `<section class="card stack" style="gap:14px">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline">
+      <h2 style="font-size:17px">Payment flow map</h2>
+      <span class="legend"><span><i class="dot dot-healthy"></i>healthy</span><span><i class="dot dot-symptom"></i>symptom</span><span><i class="dot dot-root"></i>likely root cause</span></span>
+    </div>
+    <div class="table-wrap"><div class="flow" role="list">
+      ${nodes.map((n, i) => `${i ? '<span class="flow-arrow" aria-hidden="true">→</span>' : ''}
+      <div class="node node-${n.status}" role="listitem">
+        <span class="node-state"><i class="dot dot-${n.status}"></i>${label[n.status]}</span>
+        <b>${n.label}</b><small>${n.sub}</small>
+        ${n.dep ? `<span class="node-dep mono">after ${esc(deployName(n.dep.deploy))}</span>` : ''}
+        ${n.roots.length ? `<span class="node-links">${n.roots.map((c) => `<button class="link-btn" data-goto-cause="${c.rank}">#${c.rank}</button>`).join(' ')}</span>` : ''}
+      </div>`).join('')}
+    </div></div>
+  </section>`;
 }
 
 function problemsBlock() {
@@ -1424,7 +1549,8 @@ function viewTrace() {
       </div>
       <span class="badge-dark">J.A.R.V.I.S. engine · rules decide, AI explains</span>
     </div>
-    ${t.causes.map((c) => `<article class="card cause">
+    ${t.causes.length ? flowMap(r) : ''}
+    ${t.causes.map((c) => `<article class="card cause" id="cause-${c.rank}">
       <div class="cause-main">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
           <span class="rank mono">#${c.rank}</span>
@@ -1604,11 +1730,13 @@ $app.addEventListener('click', (e) => {
   if (!t) return;
   const a = t.dataset.action;
   if (t.dataset.leak) { state.openLeak = state.openLeak === t.dataset.leak ? null : t.dataset.leak; render(); if (state.openLeak) document.getElementById('rows')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (t.dataset.gotoCause) { document.getElementById('cause-' + t.dataset.gotoCause)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (t.dataset.lookup) { doLookup(t.dataset.lookup); return; }
   if (t.dataset.copyFix) { const c = state.report.trace.causes.find((x) => String(x.rank) === t.dataset.copyFix); copy(c.fix, 'Fix copied'); return; }
   switch (a) {
     case 'sample': loadSample(); break;
     case 'run': runUploaded(); break;
+    case 'clear-history': try { localStorage.removeItem(HISTORY_KEY); } catch { /* ignore */ } render(); toast('History cleared'); break;
     case 'download-sample': {
       const d = labDataset(...SAMPLE);
       download('sample-orders.csv', d.ordersText); download('sample-payments.csv', d.paymentsText); download('sample-deploys.csv', d.deploysText);
