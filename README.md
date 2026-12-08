@@ -23,7 +23,7 @@ Principles: rules decide, AI explains · confidence in words, never fake percent
 No dependencies. Any static server works:
 
 ```bash
-python3 -m http.server 8080
+npm start
 ```
 
 Then open http://localhost:8080. Or open `dist/paritas.html` directly: it is the whole app in one file.
