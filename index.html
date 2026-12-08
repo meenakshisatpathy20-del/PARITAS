@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paritas: payment integrity for engineering teams</title>
+<meta name="description" content="Find the money your checkout lost silently, and the bug that lost it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#home" aria-label="Paritas home">
+      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#1652f0"/><rect x="10" y="13" width="20" height="4" rx="2" fill="#fff"/><rect x="10" y="23" width="20" height="4" rx="2" fill="#9fc0ff"/></svg>
+      <span class="brand-text"><span class="brand-name">Paritas</span><span class="brand-sub">PAYMENT INTEGRITY · ROOT CAUSE BY J.A.R.V.I.S. ENGINE</span></span>
+    </a>
+    <nav class="tabs" aria-label="Main">
+      <a href="#home" data-tab="home">Home</a>
+      <a href="#check" data-tab="check">Money check</a>
+      <a href="#trace" data-tab="trace">Root cause</a>
+      <a href="#resolve" data-tab="resolve">Customer lookup</a>
+      <a href="#lab" data-tab="lab">Blind Lab</a>
+    </nav>
+    <a class="btn btn-primary" href="#lab">Try the Blind Lab</a>
+  </div>
+</header>
+<div id="strip"></div>
+<main id="app" class="wrap" tabindex="-1"></main>
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <span>Limitations: works on exported files (no live gateway connection yet). Root causes are evidence-based hints, not proof.</span>
+    <span>Built on Santai · Hack Week 2026</span>
+  </div>
+</footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

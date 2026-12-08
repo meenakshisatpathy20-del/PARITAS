@@ -1,0 +1,1661 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paritas: payment integrity for engineering teams</title>
+<meta name="description" content="Find the money your checkout lost silently, and the bug that lost it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#0a1430;--navy2:#121e44;--blue:#1652f0;--blue-dk:#0b3bb8;--bg:#f4f7fd;--line:#dbe3f4;--line2:#c3d0ee;--ink:#0f172a;--ink2:#334155;--muted:#475569;--red:#c81e3a;--red-bg:#fde4e8;--red-ink:#a3132e;--amber-bg:#fff3d6;--amber-ink:#8a4b00;--green-bg:#e7f7ef;--green-ink:#046c4e;--soft:#eef3ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif;font-size:15px;line-height:1.5}
+a{color:var(--blue)}a:hover{color:var(--blue-dk)}
+.mono,code,pre{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-ligatures:none}
+.wrap{max-width:1280px;margin:0 auto;padding-left:32px;padding-right:32px}
+h1,h2,h3{margin:0;line-height:1.2}
+button{font-family:inherit;cursor:pointer}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* header */
+.topbar{background:var(--navy);color:#fff}
+.topbar-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding-top:16px;padding-bottom:16px}
+.brand{display:flex;align-items:center;gap:12px;color:#fff;text-decoration:none}
+.brand:hover{color:#fff}
+.brand-text{display:flex;flex-direction:column;gap:2px}
+.brand-name{font-size:22px;font-weight:800;letter-spacing:.5px}
+.brand-sub{font-size:11px;font-weight:600;letter-spacing:1.4px;color:#a9bcff}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;background:var(--navy2);padding:5px;border-radius:12px}
+.tabs a{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:8px;color:#cbd7ff;font-size:14px;font-weight:600;text-decoration:none}
+.tabs a:hover{color:#fff}
+.tabs a[aria-current=page]{background:#fff;color:var(--navy)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line2);background:#fff;color:var(--ink);font-size:14px;font-weight:600;text-decoration:none}
+.btn:hover{border-color:var(--blue);color:var(--ink)}
+.btn-primary{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
+.btn-primary:hover{background:var(--blue-dk);color:#fff}
+.btn-dark{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
+.btn-dark:hover{background:#16224a;color:#fff}
+.btn-ghost-light{background:transparent;border:2px solid #fff;color:#fff;font-weight:700}
+.btn-ghost-light:hover{color:#fff;background:rgba(255,255,255,.08)}
+.btn-outline{border:2px solid var(--blue);color:var(--blue);font-weight:700}
+.btn-lg{min-height:48px;padding:0 22px;font-size:16px;border-radius:12px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.link-btn{border:0;background:none;padding:0;color:var(--blue);font-weight:700;font-size:inherit}
+
+/* strip */
+.strip{background:#e8efff;border-bottom:1px solid #d3def7}
+.strip-inner{display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;padding-bottom:10px;font-size:13px;font-weight:500}
+.chip{background:#fff;border:1px solid #d3def7;border-radius:999px;padding:6px 12px}
+.chip-ok{color:var(--green-ink)}
+
+main{padding-top:28px;padding-bottom:56px;outline:none}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:24px}
+.stack{display:flex;flex-direction:column;gap:20px}
+.row{display:flex;flex-wrap:wrap;gap:24px}
+.muted{color:var(--muted)}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:1.4px;color:var(--muted)}
+.pill{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
+.pill-High,.pill-bad{background:var(--red-bg);color:var(--red-ink)}
+.pill-Medium,.pill-Low,.pill-warn{background:var(--amber-bg);color:var(--amber-ink)}
+.pill-good,.pill-match{background:var(--green-bg);color:var(--green-ink)}
+.pill-locked{background:#f1f5f9;color:var(--muted)}
+
+/* home */
+.hero{flex:1 1 520px;min-width:0;display:flex;flex-direction:column;gap:20px;padding-top:12px}
+.hero h1{font-size:44px;line-height:1.12;font-weight:800;letter-spacing:-.5px}
+.hero p{margin:0;font-size:18px;line-height:1.55;color:var(--muted)}
+.kicker{font-size:13px;font-weight:700;letter-spacing:1.6px;color:var(--blue)}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:8px}
+.step{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.step b{font-size:12px;color:var(--blue);letter-spacing:1px}
+.step span{font-size:15px;font-weight:600}
+.step small{font-size:13px;color:var(--muted);line-height:1.45}
+.upload{flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:14px;box-shadow:0 10px 30px rgba(10,20,48,.06)}
+.drop{border:2px dashed #b9c9ee;border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:4px;background:#f7f9ff;cursor:pointer}
+.drop.ok{border-style:solid;border-color:#7fd1ad;background:#f2fbf6}
+.drop.optional{border:1px solid var(--line);background:#fff}
+.drop strong{font-size:15px}
+.drop input{margin-top:8px;font-size:13px}
+.file-ok{font-size:13px;font-weight:600;color:var(--green-ink)}
+.problems{background:#fff5f6;border:1px solid #f5c2cb;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;font-size:14px}
+.problems label{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-weight:600}
+.problems select{min-height:40px;border-radius:8px;border:1px solid var(--line2);padding:0 10px;font:inherit}
+
+/* check */
+.summary{display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between}
+.big-money{font-size:48px;font-weight:800;color:var(--red);letter-spacing:-1px;line-height:1.1}
+.big-money.zero{color:var(--green-ink)}
+.minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;flex:1 1 460px;max-width:620px}
+.mini{border-radius:12px;padding:14px}
+.mini b{display:block;font-size:26px;font-weight:800}
+.mini span{font-size:13px;color:var(--ink2)}
+.mini-red{background:#fff1f3}.mini-red b{color:var(--red)}
+.mini-blue{background:var(--soft)}.mini-blue b{color:var(--blue)}
+.mini-grey{background:#f1f5f9}.mini-grey b{color:var(--ink2)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;width:100%}
+.leaks{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.leak{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:8px;text-align:left;font:inherit;color:inherit}
+button.leak:hover{border-color:var(--blue)}
+.leak.clear{opacity:.6}
+.leak h3{font-size:17px}
+.leak .amt{font-size:26px;font-weight:800}
+.leak p{margin:0;font-size:13px;line-height:1.45;color:var(--muted)}
+.leak .act{font-size:13px;font-weight:600;color:var(--blue)}
+.leak[aria-expanded=true]{border-color:var(--blue);box-shadow:0 0 0 3px #dbe6ff}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--muted);font-size:12px;letter-spacing:.8px;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:11px 8px;border-bottom:1px solid #eef2f9;vertical-align:top}
+.chart{display:flex;align-items:flex-end;gap:6px;height:160px;min-width:720px;border-bottom:1px solid var(--line);padding-top:8px}
+.bar-col{flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%}
+.bar{width:100%;border-radius:6px 6px 0 0;background:#9fb7f0}
+.bar.spike{background:var(--red)}
+.dep{font-size:10px;font-weight:700;color:var(--blue);white-space:nowrap}
+.axis{display:flex;gap:6px;min-width:720px;padding-top:6px}
+.axis span{flex:1 1 0;font-size:10px;color:var(--muted);text-align:center}
+.callout{margin:0;font-size:14px;border-radius:10px;padding:10px 14px}
+.callout-red{background:#fff1f3;color:#8f1028}
+.callout-blue{background:var(--soft);color:var(--ink)}
+.callout-amber{background:var(--amber-bg);color:var(--amber-ink)}
+.empty{text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center;padding:48px 24px;border-style:dashed;border-color:#b9c9ee}
+
+/* trace */
+.cause{display:flex;flex-wrap:wrap;gap:24px}
+.cause-main{flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.cause-fix{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.rank{background:var(--soft);color:var(--blue);border-radius:8px;padding:4px 10px;font-size:13px;font-weight:700}
+.conf-High{background:var(--green-bg);color:var(--green-ink)}
+.conf-Medium{background:var(--amber-bg);color:var(--amber-ink)}
+.conf-Not{background:#f1f5f9;color:var(--muted)}
+.cause h2{font-size:20px;line-height:1.3}
+.cause ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.45;color:#1e293b}
+pre.code{margin:0;background:var(--navy);color:#dbe6ff;border-radius:12px;padding:16px;font-size:12.5px;line-height:1.6;white-space:pre-wrap;overflow-x:auto}
+.badge-dark{background:var(--navy);color:#fff;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:600}
+.ruled{background:#f8fafc;border:1px dashed var(--line2);border-radius:16px;padding:18px 22px;display:flex;flex-direction:column;gap:8px;font-size:14px;color:var(--ink2)}
+
+/* resolve */
+.search-card{flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.search-card input{min-height:46px;border:2px solid var(--blue);border-radius:10px;padding:0 14px;font-size:15px;width:100%}
+.verdict-col{flex:2 1 560px;min-width:0;display:flex;flex-direction:column;gap:16px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fact{background:#f7f9ff;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.fact b{font-size:12px;color:var(--muted)}
+.reply{margin:0;font-size:14px;line-height:1.6;color:#1e293b;background:#f8fafc;border-radius:12px;padding:16px;white-space:pre-line}
+.try{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;align-items:center}
+.try button{background:var(--soft);border:0;border-radius:999px;padding:6px 12px;font-size:13px}
+
+/* lab */
+.lab-hero{background:var(--navy);color:#fff;border-radius:18px;padding:26px 28px;display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:space-between}
+.lab-hero h1{font-size:30px;font-weight:800}
+.lab-hero p{margin:0;font-size:15px;line-height:1.5;color:#cbd7ff}
+.score{font-size:40px;font-weight:800;color:var(--blue)}
+
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:12px 18px;border-radius:10px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+.footer{border-top:1px solid var(--line);background:#fff}
+.footer-inner{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding-top:16px;padding-bottom:16px;font-size:12px;color:var(--muted)}
+
+@media (max-width:720px){
+  .wrap{padding-left:16px;padding-right:16px}
+  .hero h1{font-size:32px}
+  .steps,.minis,.facts{grid-template-columns:minmax(0,1fr)}
+  .big-money{font-size:38px}
+}
+
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#home" aria-label="Paritas home">
+      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#1652f0"/><rect x="10" y="13" width="20" height="4" rx="2" fill="#fff"/><rect x="10" y="23" width="20" height="4" rx="2" fill="#9fc0ff"/></svg>
+      <span class="brand-text"><span class="brand-name">Paritas</span><span class="brand-sub">PAYMENT INTEGRITY · ROOT CAUSE BY J.A.R.V.I.S. ENGINE</span></span>
+    </a>
+    <nav class="tabs" aria-label="Main">
+      <a href="#home" data-tab="home">Home</a>
+      <a href="#check" data-tab="check">Money check</a>
+      <a href="#trace" data-tab="trace">Root cause</a>
+      <a href="#resolve" data-tab="resolve">Customer lookup</a>
+      <a href="#lab" data-tab="lab">Blind Lab</a>
+    </nav>
+    <a class="btn btn-primary" href="#lab">Try the Blind Lab</a>
+  </div>
+</header>
+<div id="strip"></div>
+<main id="app" class="wrap" tabindex="-1"></main>
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <span>Limitations: works on exported files (no live gateway connection yet). Root causes are evidence-based hints, not proof.</span>
+    <span>Built on Santai · Hack Week 2026</span>
+  </div>
+</footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+"use strict";
+const __m_engine_csv = (() => {
+// Minimal RFC 4180 CSV parser and writer. No dependencies, runs in the browser and in Node.
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+  const src = String(text ?? '').replace(/^﻿/, '');
+
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { field += '"'; i++; } else { inQuotes = false; }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+    if (ch === '"') { inQuotes = true; continue; }
+    if (ch === ',') { row.push(field); field = ''; continue; }
+    if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.some((v) => v.trim() !== '')) rows.push(row);
+      row = [];
+      continue;
+    }
+    field += ch;
+  }
+  row.push(field);
+  if (row.some((v) => v.trim() !== '')) rows.push(row);
+
+  if (rows.length === 0) return { headers: [], rows: [] };
+  const headers = rows[0].map((h) => h.trim());
+  const records = rows.slice(1).map((cells) => {
+    const rec = {};
+    headers.forEach((h, idx) => { rec[h] = (cells[idx] ?? '').trim(); });
+    return rec;
+  });
+  return { headers, rows: records };
+}
+
+function escapeCell(value) {
+  const s = value === null || value === undefined ? '' : String(value);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function toCSV(rows, headers) {
+  const cols = headers ?? (rows.length ? Object.keys(rows[0]) : []);
+  const lines = [cols.map(escapeCell).join(',')];
+  for (const r of rows) lines.push(cols.map((c) => escapeCell(r[c])).join(','));
+  return lines.join('\n') + '\n';
+}
+
+return { parseCSV, toCSV };
+})();
+const __m_engine_normalize = (() => {
+// Turns raw CSV rows from any store or gateway export into one clean internal shape.
+// All money is held as integer minor units (paise / cents) so the engine never does float maths on money.
+
+const ORDER_COLUMNS = {
+  order_id: ['order_id', 'order id', 'orderid', 'order_number', 'order number', 'order', 'id', 'name', 'receipt'],
+  created_at: ['created_at', 'created at', 'created', 'order_date', 'order date', 'date', 'timestamp', 'time', 'placed_at'],
+  customer_id: ['customer_id', 'customer id', 'customer', 'email', 'customer_email', 'contact', 'phone', 'user_id'],
+  amount: ['amount', 'total', 'order_total', 'grand_total', 'total_price', 'total price', 'amount_due', 'price'],
+  currency: ['currency', 'currency_code'],
+  status: ['status', 'order_status', 'financial_status', 'payment_status', 'state'],
+  payment_id: ['payment_id', 'payment id', 'razorpay_payment_id', 'transaction_id', 'txn_id', 'charge_id', 'payment_intent']
+};
+
+const PAYMENT_COLUMNS = {
+  payment_id: ['payment_id', 'payment id', 'id', 'txn_id', 'transaction_id', 'charge_id', 'entity_id'],
+  order_id: ['order_id', 'order id', 'receipt', 'metadata.order_id', 'metadata[order_id]', 'notes.order_id', 'notes[order_id]', 'merchant_order_id', 'reference'],
+  created_at: ['created_at', 'created at', 'created', 'created (utc)', 'date', 'timestamp', 'time', 'captured_at'],
+  customer_id: ['customer_id', 'customer id', 'customer', 'email', 'customer_email', 'contact', 'phone'],
+  amount: ['amount', 'amount_captured', 'captured_amount', 'gross', 'total'],
+  currency: ['currency'],
+  status: ['status', 'state', 'payment_status'],
+  method: ['method', 'payment_method', 'payment method', 'payment_method_type', 'type', 'instrument'],
+  refund_amount: ['refund_amount', 'amount_refunded', 'refunded_amount', 'refunded'],
+  refund_status: ['refund_status', 'refund status']
+};
+
+const REQUIRED = {
+  orders: ['order_id', 'amount', 'status'],
+  payments: ['payment_id', 'amount', 'status']
+};
+
+const clean = (s) => String(s).toLowerCase().trim().replace(/\s+/g, ' ');
+
+function detectColumns(headers, kind, overrides = {}) {
+  const spec = kind === 'orders' ? ORDER_COLUMNS : PAYMENT_COLUMNS;
+  const lower = headers.map(clean);
+  const mapping = {};
+  const used = new Set();
+  for (const [field, aliases] of Object.entries(spec)) {
+    if (overrides[field]) { mapping[field] = overrides[field]; used.add(overrides[field]); continue; }
+    for (const alias of aliases) {
+      const idx = lower.indexOf(alias);
+      if (idx !== -1 && !used.has(headers[idx])) { mapping[field] = headers[idx]; used.add(headers[idx]); break; }
+    }
+  }
+  const missing = REQUIRED[kind].filter((f) => !mapping[f]);
+  return { mapping, missing, fields: Object.keys(spec) };
+}
+
+function parseTime(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  const s = String(value).trim();
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (n > 1e12) return n;           // epoch milliseconds
+    if (n > 1e9) return n * 1000;      // epoch seconds (Razorpay, Stripe)
+    return null;
+  }
+  // "2026-12-05 14:11:42" → treat as ISO local time
+  const iso = s.match(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/) ? s.replace(' ', 'T') : s;
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? null : t;
+}
+
+function parseAmount(value) {
+  if (value === undefined || value === null) return null;
+  const s = String(value).replace(/[₹$€£,\s]/g, '').replace(/^(INR|USD|EUR|GBP)/i, '');
+  if (s === '' || Number.isNaN(Number(s))) return null;
+  return Number(s);
+}
+
+const PAYMENT_STATUS = {
+  captured: ['captured', 'succeeded', 'success', 'successful', 'paid', 'settled', 'completed', 'complete'],
+  authorized: ['authorized', 'authorised', 'requires_capture'],
+  pending: ['pending', 'created', 'processing', 'requires_action', 'requires_payment_method', 'in_progress'],
+  failed: ['failed', 'failure', 'declined', 'canceled', 'cancelled', 'error'],
+  refunded: ['refunded', 'partially_refunded', 'partial_refund', 'reversed']
+};
+
+const ORDER_STATUS = {
+  paid: ['paid', 'completed', 'complete', 'confirmed', 'fulfilled', 'shipped', 'delivered', 'success', 'placed', 'processing_paid'],
+  pending: ['pending', 'created', 'processing', 'awaiting_payment', 'payment_pending', 'unpaid', 'open'],
+  failed: ['failed', 'payment_failed', 'error', 'abandoned', 'expired'],
+  cancelled: ['cancelled', 'canceled', 'voided', 'void'],
+  refunded: ['refunded', 'partially_refunded', 'returned']
+};
+
+function normStatus(value, table) {
+  const v = clean(value ?? '').replace(/\s+/g, '_');
+  for (const [k, list] of Object.entries(table)) if (list.includes(v)) return k;
+  return v || 'unknown';
+}
+
+function normMethod(value) {
+  const v = clean(value ?? '');
+  if (v.includes('upi')) return 'upi';
+  if (v.includes('card')) return 'card';
+  if (v.includes('net')) return 'netbanking';
+  if (v.includes('wallet')) return 'wallet';
+  return v || 'unknown';
+}
+
+function median(nums) {
+  if (!nums.length) return 0;
+  const a = [...nums].sort((x, y) => x - y);
+  return a[Math.floor(a.length / 2)];
+}
+
+// Heuristic: exports in minor units (Razorpay, Stripe) are whole numbers and large.
+function looksLikeMinorUnits(amounts) {
+  const vals = amounts.filter((v) => v !== null);
+  if (!vals.length) return false;
+  return vals.every((v) => Number.isInteger(v)) && median(vals) >= 10000;
+}
+
+function toMinor(value, isMinor) {
+  if (value === null) return null;
+  return isMinor ? Math.round(value) : Math.round(value * 100);
+}
+
+function normalizeOrders(rows, mapping, { minorUnits } = {}) {
+  const raw = rows.map((r) => parseAmount(r[mapping.amount]));
+  const isMinor = minorUnits ?? looksLikeMinorUnits(raw);
+  const warnings = [];
+  const orders = [];
+  rows.forEach((r, i) => {
+    const id = String(r[mapping.order_id] ?? '').trim();
+    if (!id) { warnings.push(`Orders row ${i + 2}: no order ID, skipped.`); return; }
+    if (raw[i] === null) { warnings.push(`Orders row ${i + 2}: amount "${r[mapping.amount]}" is not a number, skipped.`); return; }
+    orders.push({
+      orderId: id,
+      time: mapping.created_at ? parseTime(r[mapping.created_at]) : null,
+      customerId: mapping.customer_id ? String(r[mapping.customer_id] ?? '').trim() : '',
+      amount: toMinor(raw[i], isMinor),
+      currency: (mapping.currency && r[mapping.currency] ? r[mapping.currency] : 'INR').toUpperCase(),
+      status: normStatus(r[mapping.status], ORDER_STATUS),
+      paymentId: mapping.payment_id ? String(r[mapping.payment_id] ?? '').trim() : ''
+    });
+  });
+  return { orders, isMinor, warnings };
+}
+
+function normalizePayments(rows, mapping, { minorUnits } = {}) {
+  const raw = rows.map((r) => parseAmount(r[mapping.amount]));
+  const isMinor = minorUnits ?? looksLikeMinorUnits(raw);
+  const warnings = [];
+  const payments = [];
+  rows.forEach((r, i) => {
+    const id = String(r[mapping.payment_id] ?? '').trim();
+    if (!id) { warnings.push(`Payments row ${i + 2}: no payment ID, skipped.`); return; }
+    if (raw[i] === null) { warnings.push(`Payments row ${i + 2}: amount "${r[mapping.amount]}" is not a number, skipped.`); return; }
+    const refundRaw = mapping.refund_amount ? parseAmount(r[mapping.refund_amount]) : null;
+    payments.push({
+      paymentId: id,
+      orderId: mapping.order_id ? String(r[mapping.order_id] ?? '').trim() : '',
+      time: mapping.created_at ? parseTime(r[mapping.created_at]) : null,
+      customerId: mapping.customer_id ? String(r[mapping.customer_id] ?? '').trim() : '',
+      amount: toMinor(raw[i], isMinor),
+      currency: (mapping.currency && r[mapping.currency] ? r[mapping.currency] : 'INR').toUpperCase(),
+      status: normStatus(r[mapping.status], PAYMENT_STATUS),
+      method: mapping.method ? normMethod(r[mapping.method]) : 'unknown',
+      refundAmount: refundRaw ? toMinor(refundRaw, isMinor) : 0,
+      refundStatus: mapping.refund_status ? clean(r[mapping.refund_status] ?? '') : ''
+    });
+  });
+  return { payments, isMinor, warnings };
+}
+
+// If one file is in rupees and the other in paise, matched amounts differ by ~100×.
+// Check matched pairs and fix the scale of the payments file when the evidence is clear.
+function reconcileUnits(orders, payments) {
+  const byOrder = new Map(orders.map((o) => [o.orderId, o]));
+  let same = 0, payBig = 0, paySmall = 0;
+  for (const p of payments) {
+    const o = byOrder.get(p.orderId);
+    if (!o || !o.amount || !p.amount) continue;
+    const r = p.amount / o.amount;
+    if (Math.abs(r - 1) < 0.02) same++;
+    else if (Math.abs(r - 100) < 2) payBig++;
+    else if (Math.abs(r - 0.01) < 0.0002) paySmall++;
+  }
+  if (payBig > same * 2 && payBig >= 3) {
+    payments.forEach((p) => { p.amount = Math.round(p.amount / 100); p.refundAmount = Math.round(p.refundAmount / 100); });
+    return 'Payment amounts looked 100× too large, so they were read as paise/cents.';
+  }
+  if (paySmall > same * 2 && paySmall >= 3) {
+    payments.forEach((p) => { p.amount *= 100; p.refundAmount *= 100; });
+    return 'Payment amounts looked 100× too small, so they were read as rupees/dollars.';
+  }
+  return null;
+}
+
+function normalizeDeploys(rows) {
+  const out = [];
+  for (const r of rows) {
+    const keys = Object.keys(r);
+    const find = (names) => keys.find((k) => names.includes(clean(k)));
+    const t = parseTime(r[find(['deployed_at', 'deployed at', 'time', 'timestamp', 'date', 'created_at'])]);
+    if (t === null) continue;
+    out.push({
+      time: t,
+      service: String(r[find(['service', 'app', 'component', 'name'])] ?? 'unknown').trim(),
+      version: String(r[find(['version', 'tag', 'release', 'sha', 'commit'])] ?? '').trim()
+    });
+  }
+  return out.sort((a, b) => a.time - b.time);
+}
+
+return { REQUIRED, detectColumns, parseTime, parseAmount, looksLikeMinorUnits, normalizeOrders, normalizePayments, reconcileUnits, normalizeDeploys };
+})();
+const __m_engine_detect = (() => {
+// Leak detection: fixed, deterministic rules. The same files always give the same report.
+
+const HOUR = 3600 * 1000;
+const DAY = 24 * HOUR;
+
+const LEAK_TYPES = {
+  L1: { key: 'L1', title: 'Charged, no order', severity: 'High', meaning: 'The customer paid, but no order exists or the order failed.', action: 'Create the order or refund the customer' },
+  L2: { key: 'L2', title: 'Charged twice', severity: 'High', meaning: 'Two or more captured payments for the same order.', action: 'Refund the extra charge' },
+  L6: { key: 'L6', title: 'Stuck refunds', severity: 'High', meaning: 'Refund recorded on one side only: the customer may not have their money back.', action: 'Retry the refund or fix the order status' },
+  L3: { key: 'L3', title: 'Paid, but no money', severity: 'Medium', meaning: 'Order marked paid with no captured payment. You may ship for free.', action: 'Hold the shipment and verify the payment' },
+  L5: { key: 'L5', title: 'Stuck pending', severity: 'Medium', meaning: 'Payment pending or authorized for over 24 hours.', action: 'Confirm with the gateway before replying' },
+  L4: { key: 'L4', title: 'Amount mismatch', severity: 'Low', meaning: 'Captured amount differs from the order amount.', action: 'Collect or refund the difference' }
+};
+
+const ORDER_NOT_PAID = new Set(['failed', 'pending', 'cancelled']);
+
+function analyze({ orders, payments }) {
+  const issues = [];
+  const ordersById = new Map();
+  for (const o of orders) ordersById.set(o.orderId, o);
+
+  // Link payments to orders: by order_id on the payment, else by payment_id on the order.
+  const orderByPaymentId = new Map();
+  for (const o of orders) if (o.paymentId) orderByPaymentId.set(o.paymentId, o.orderId);
+  for (const p of payments) {
+    if (!p.orderId && orderByPaymentId.has(p.paymentId)) p.orderId = orderByPaymentId.get(p.paymentId);
+  }
+
+  const paysByOrder = new Map();
+  for (const p of payments) {
+    const key = p.orderId || `__none__${p.paymentId}`;
+    if (!paysByOrder.has(key)) paysByOrder.set(key, []);
+    paysByOrder.get(key).push(p);
+  }
+
+  const times = [...orders.map((o) => o.time), ...payments.map((p) => p.time)].filter((t) => t !== null);
+  const latest = times.length ? Math.max(...times) : null;
+  const earliest = times.length ? Math.min(...times) : null;
+
+  const add = (type, fields) => issues.push({ type, ...fields });
+
+  // L1 and L2: captured payments vs order state
+  for (const [key, pays] of paysByOrder) {
+    const captured = pays.filter((p) => p.status === 'captured').sort((a, b) => (a.time ?? 0) - (b.time ?? 0));
+    if (!captured.length) continue;
+    const order = key.startsWith('__none__') ? null : ordersById.get(key);
+    if (!order || ORDER_NOT_PAID.has(order.status)) {
+      for (const p of captured) {
+        add('L1', {
+          orderId: order ? order.orderId : (p.orderId || ''),
+          paymentId: p.paymentId,
+          amount: p.amount,
+          time: p.time,
+          method: p.method,
+          customerId: p.customerId || order?.customerId || '',
+          orderTime: order ? order.time : null,
+          orderStatus: order ? order.status : 'missing',
+          detail: order ? `Order ${order.status}` : 'No order found'
+        });
+      }
+      continue;
+    }
+    if (captured.length > 1 && order.status === 'paid') {
+      for (let i = 1; i < captured.length; i++) {
+        const p = captured[i];
+        add('L2', {
+          orderId: order.orderId,
+          paymentId: p.paymentId,
+          firstPaymentId: captured[0].paymentId,
+          amount: p.amount,
+          time: p.time,
+          method: p.method,
+          customerId: order.customerId,
+          gapSeconds: p.time !== null && captured[i - 1].time !== null ? Math.round((p.time - captured[i - 1].time) / 1000) : null,
+          detail: `Duplicate of ${captured[0].paymentId}`
+        });
+      }
+    }
+  }
+
+  // L2 fallback: payments with no order link, same customer + amount within 10 minutes
+  const unlinked = payments.filter((p) => !p.orderId && p.status === 'captured' && p.customerId && p.time !== null)
+    .sort((a, b) => a.time - b.time);
+  for (let i = 1; i < unlinked.length; i++) {
+    const a = unlinked[i - 1], b = unlinked[i];
+    if (a.customerId === b.customerId && a.amount === b.amount && b.time - a.time < 10 * 60 * 1000) {
+      add('L2', { orderId: '', paymentId: b.paymentId, firstPaymentId: a.paymentId, amount: b.amount, time: b.time, method: b.method, customerId: b.customerId, gapSeconds: Math.round((b.time - a.time) / 1000), detail: 'Same customer and amount, no order ID' });
+    }
+  }
+
+  for (const o of orders) {
+    const pays = paysByOrder.get(o.orderId) ?? [];
+    const captured = pays.filter((p) => p.status === 'captured');
+    const refunded = pays.filter((p) => p.status === 'refunded' || p.refundAmount > 0);
+
+    // L3: paid order, no money
+    if (o.status === 'paid' && captured.length === 0 && refunded.length === 0) {
+      add('L3', { orderId: o.orderId, paymentId: pays[0]?.paymentId ?? '', amount: o.amount, time: o.time, method: pays[0]?.method ?? 'unknown', customerId: o.customerId, detail: pays.length ? `Payment ${pays[0].status}` : 'No payment found' });
+    }
+
+    // L4: amount mismatch on a clean paid order
+    if (o.status === 'paid' && captured.length === 1) {
+      const diff = captured[0].amount - o.amount;
+      if (diff !== 0) {
+        add('L4', { orderId: o.orderId, paymentId: captured[0].paymentId, amount: Math.abs(diff), diff, time: captured[0].time, method: captured[0].method, customerId: o.customerId, orderAmount: o.amount, paidAmount: captured[0].amount, detail: Math.abs(diff) === 1 ? 'Rounding drift (1 paise/cent)' : `Paid ${diff > 0 ? 'more' : 'less'} than the order total` });
+      }
+    }
+
+    // L6a: order refunded, gateway refund missing or not processed, older than 5 days
+    if (o.status === 'refunded' && latest !== null && o.time !== null && latest - o.time > 5 * DAY) {
+      const done = pays.some((p) => (p.status === 'refunded' || p.refundAmount > 0) && (!p.refundStatus || ['processed', 'succeeded', 'success', 'completed', 'refunded'].includes(p.refundStatus)));
+      if (!done) {
+        const p = pays.find((x) => x.status === 'captured') ?? pays[0];
+        add('L6', { orderId: o.orderId, paymentId: p?.paymentId ?? '', amount: o.amount, time: o.time, method: p?.method ?? 'unknown', customerId: o.customerId, ageDays: Math.floor((latest - o.time) / DAY), detail: 'Refunded in your system, not at the gateway' });
+      }
+    }
+
+    // L6b: refunded at gateway, order still active
+    if (['paid', 'pending'].includes(o.status)) {
+      for (const p of refunded) {
+        add('L6', { orderId: o.orderId, paymentId: p.paymentId, amount: p.refundAmount || p.amount, time: p.time, method: p.method, customerId: o.customerId, detail: 'Refunded at the gateway, order still marked ' + o.status });
+      }
+    }
+  }
+
+  // L5: pending / authorized for over 24 hours
+  for (const p of payments) {
+    if ((p.status === 'pending' || p.status === 'authorized') && latest !== null && p.time !== null && latest - p.time > DAY) {
+      add('L5', { orderId: p.orderId, paymentId: p.paymentId, amount: p.amount, time: p.time, method: p.method, customerId: p.customerId, ageHours: Math.floor((latest - p.time) / HOUR), detail: p.method === 'upi' ? 'UPI pending: usually auto-reversed by the bank' : `${p.status} for over 24 hours` });
+    }
+  }
+
+  const byType = {};
+  for (const key of Object.keys(LEAK_TYPES)) byType[key] = { ...LEAK_TYPES[key], count: 0, amount: 0, issues: [] };
+  for (const i of issues) { byType[i.type].count++; byType[i.type].amount += i.amount; byType[i.type].issues.push(i); }
+
+  const currency = (payments[0]?.currency || orders[0]?.currency || 'INR');
+  return {
+    issues,
+    byType,
+    totalAmount: issues.reduce((s, i) => s + i.amount, 0),
+    totalCount: issues.length,
+    orderCount: orders.length,
+    paymentCount: payments.length,
+    earliest,
+    latest,
+    currency
+  };
+}
+
+return { HOUR, DAY, LEAK_TYPES, analyze };
+})();
+const __m_engine_trace = (() => {
+// Root cause: the J.A.R.V.I.S. engine applied to money.
+// Fixed rules score each suspect; confidence is given in words; deploys that don't line up are ruled out.
+
+const MIN = 60 * 1000;
+const WINDOW = 30 * MIN;
+
+const fmtTime = (t) => {
+  if (t === null || t === undefined) return '?';
+  const d = new Date(t);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+};
+const deployName = (d) => `${d.service}${d.version ? ' ' + d.version : ''}`;
+
+const FIXES = {
+  R1: `// Save the order first, answer the gateway last
+app.post('/webhooks/payment', async (req, res) => {
+  verifySignature(req);                       // reject forged events
+  await db.orders.markPaid(req.body.order_id, {
+    idempotencyKey: req.body.event_id         // same event twice = no-op
+  });
+  res.sendStatus(200);
+});
+
+// Safety net: every 10 minutes, repair captured payments with no paid order
+cron('*/10 * * * *', reconcileCapturedWithoutOrder);`,
+  R2: `// One idempotency key per checkout attempt
+const key = 'checkout_' + order.id;
+await gateway.payments.create(params, { idempotencyKey: key });
+
+-- And let the database refuse a second capture
+CREATE UNIQUE INDEX one_capture_per_order
+  ON payments (order_id) WHERE status = 'captured';`,
+  R3: `// Keep money in integer paise/cents
+const totalPaise = Math.round(price * 100) - discountPaise;
+// never: price * (1 - 0.15)   ← floating point drift
+-- Database: amount BIGINT (paise) or NUMERIC(12,2), never FLOAT`,
+  R4: `// Mark paid only after the server has verified the payment
+app.get('/checkout/success', async (req, res) => {
+  const payment = await gateway.payments.fetch(req.query.payment_id);
+  if (payment.status !== 'captured' || payment.order_id !== req.query.order_id)
+    return res.redirect('/checkout/pending');   // do NOT trust the redirect
+  await db.orders.markPaid(payment.order_id);
+  res.redirect('/thank-you');
+});`,
+  R5: `// Don't fail an order while its UPI payment may still succeed
+if (payment.status === 'pending') order.status = 'awaiting_payment';
+
+// Accept a late success event and revive the order
+on('payment.captured', async (evt) => {
+  const order = await db.orders.get(evt.order_id);
+  if (['failed', 'awaiting_payment'].includes(order.status))
+    await db.orders.markPaid(order.id, { idempotencyKey: evt.id });
+});`,
+  R6: `// Refunds: retry until the gateway confirms, then update the order
+await queue.add('refund', { paymentId, amount }, {
+  attempts: 8, backoff: { type: 'exponential', delay: 60_000 }
+});
+on('refund.processed', (evt) => db.orders.markRefunded(evt.order_id));`
+};
+
+function lateUpi(issue) {
+  return issue.type === 'L1' && issue.method === 'upi' && issue.orderTime !== null && issue.time !== null
+    && issue.time - issue.orderTime > 10 * MIN;
+}
+
+function confidenceForDeploy(windowStart, deploys) {
+  let best = null;
+  for (const d of deploys) {
+    const gap = windowStart - d.time;
+    if (gap < 0 || gap > 60 * MIN) continue;
+    if (!best || gap < best.gap) best = { deploy: d, gap };
+  }
+  if (!best) return { confidence: 'Not sure', deploy: null, gapMin: null };
+  return { confidence: best.gap <= 15 * MIN ? 'High' : 'Medium', deploy: best.deploy, gapMin: Math.round(best.gap / MIN) };
+}
+
+function diagnose(analysis, deploys = []) {
+  const causes = [];
+  const { byType, earliest, latest } = analysis;
+  const L1 = byType.L1.issues;
+
+  // R5 first: late UPI successes are their own cause, so R1 only sees the rest.
+  const late = L1.filter(lateUpi);
+  const l1Rest = L1.filter((i) => !lateUpi(i) && i.time !== null).sort((a, b) => a.time - b.time);
+
+  // R1: burst of charged-no-order issues in a 30-minute window
+  if (l1Rest.length >= 3 && earliest !== null && latest !== null) {
+    let best = { count: 0, start: 0, end: 0, items: [] };
+    for (let i = 0; i < l1Rest.length; i++) {
+      const items = l1Rest.filter((x) => x.time >= l1Rest[i].time && x.time < l1Rest[i].time + WINDOW);
+      if (items.length > best.count) best = { count: items.length, start: items[0].time, end: items[items.length - 1].time, items };
+    }
+    const windows = Math.max(1, (latest - earliest) / WINDOW);
+    const avg = l1Rest.length / windows;
+    const ratio = best.count / Math.max(avg, 0.0001);
+    if (best.count >= 3 && ratio >= 3) {
+      const dep = confidenceForDeploy(best.start, deploys);
+      const amount = best.items.reduce((s, x) => s + x.amount, 0);
+      const evidence = [
+        `${best.count} of ${L1.length} "charged, no order" issues fall between ${fmtTime(best.start)} and ${fmtTime(best.end)}: ${Math.round(ratio)}× the normal rate.`,
+        dep.deploy
+          ? `The window starts ${dep.gapMin} minute${dep.gapMin === 1 ? '' : 's'} after ${deployName(dep.deploy)} went live at ${fmtTime(dep.deploy.time)}.`
+          : (deploys.length ? 'No deploy happened in the hour before this window.' : 'Add your deploy times to check whether a deploy caused this.'),
+        'Every affected payment was captured at the gateway; only order creation failed.'
+      ];
+      causes.push({
+        rule: 'R1', confidence: dep.confidence, deploy: dep.deploy,
+        title: dep.deploy
+          ? `Your order webhook handler was failing from ${fmtTime(best.start)} to ${fmtTime(best.end)}, right after deploy ${deployName(dep.deploy)}.`
+          : `Your order webhook handler was failing from ${fmtTime(best.start)} to ${fmtTime(best.end)}.`,
+        evidence, fix: FIXES.R1, count: best.count, amount, windowStart: best.start, windowEnd: best.end,
+        issueKeys: best.items.map((x) => x.paymentId)
+      });
+    }
+  }
+
+  // R2: duplicate captures seconds apart → missing idempotency
+  const L2 = byType.L2.issues;
+  if (L2.length) {
+    const gaps = L2.map((i) => i.gapSeconds).filter((g) => g !== null);
+    const fast = gaps.filter((g) => g < 60);
+    if (fast.length) {
+      causes.push({
+        rule: 'R2', confidence: fast.length === gaps.length ? 'High' : 'Medium',
+        title: 'Payment retries are creating new charges: no idempotency key.',
+        evidence: [
+          `${L2.length} extra charge${L2.length === 1 ? '' : 's'} on orders that were already paid.`,
+          `The duplicates came ${Math.min(...fast)}–${Math.max(...fast)} seconds after the first charge: a retry, not a new purchase.`,
+          'Each duplicate has exactly the same amount as the first charge.'
+        ],
+        fix: FIXES.R2, count: L2.length, amount: L2.reduce((s, x) => s + x.amount, 0), issueKeys: L2.map((x) => x.paymentId)
+      });
+    }
+  }
+
+  // R3: every mismatch is exactly one minor unit → float money
+  const L4 = byType.L4.issues;
+  if (L4.length && L4.every((i) => i.amount === 1)) {
+    causes.push({
+      rule: 'R3', confidence: L4.length >= 2 ? 'High' : 'Medium',
+      title: 'Money is being calculated as a floating-point number.',
+      evidence: [`All ${L4.length} amount mismatch${L4.length === 1 ? ' is' : 'es are'} exactly 1 paise/cent.`, 'A rounding error of one minor unit is the signature of float arithmetic on money.'],
+      fix: FIXES.R3, count: L4.length, amount: L4.reduce((s, x) => s + x.amount, 0), issueKeys: L4.map((x) => x.paymentId)
+    });
+  }
+
+  // R4: orders marked paid without a captured payment
+  const L3 = byType.L3.issues;
+  if (L3.length) {
+    causes.push({
+      rule: 'R4', confidence: 'Medium',
+      title: 'Orders are being marked paid from the browser redirect without verifying the payment on the server.',
+      evidence: [`${L3.length} order${L3.length === 1 ? ' is' : 's are'} marked paid, but the gateway has no captured payment for ${L3.length === 1 ? 'it' : 'them'}.`, `Gateway status for these: ${[...new Set(L3.map((x) => x.detail))].join(', ')}.`],
+      fix: FIXES.R4, count: L3.length, amount: L3.reduce((s, x) => s + x.amount, 0), issueKeys: L3.map((x) => x.orderId)
+    });
+  }
+
+  // R5: late UPI confirmations after the order was already failed
+  const L5upi = byType.L5.issues.filter((i) => i.method === 'upi');
+  if (late.length >= 2 || (L5upi.length && L5upi.length >= byType.L5.issues.length / 2)) {
+    const gaps = late.map((i) => Math.round((i.time - i.orderTime) / MIN));
+    causes.push({
+      rule: 'R5', confidence: 'Medium',
+      title: 'Late UPI confirmations are not handled: orders are failed too early.',
+      evidence: [
+        late.length ? `${late.length} UPI payment${late.length === 1 ? ' was' : 's were'} captured ${Math.min(...gaps)}–${Math.max(...gaps)} minutes after the order was created, after it had already been failed.` : `${L5upi.length} UPI payment${L5upi.length === 1 ? ' is' : 's are'} stuck pending for over 24 hours.`,
+        late.length ? 'These are spread across the day, not bunched together: a logic gap, not an outage.' : 'Pending UPI payments are usually auto-reversed by the bank.'
+      ],
+      fix: FIXES.R5, count: late.length + L5upi.length, amount: [...late, ...L5upi].reduce((s, x) => s + x.amount, 0), issueKeys: [...late, ...L5upi].map((x) => x.paymentId)
+    });
+  }
+
+  // R6: refunds not completed
+  const L6 = byType.L6.issues;
+  if (L6.length) {
+    causes.push({
+      rule: 'R6', confidence: 'Medium',
+      title: 'Refund calls are not retried, or refund webhooks are not processed.',
+      evidence: [`${L6.length} refund${L6.length === 1 ? ' is' : 's are'} recorded on one side only.`, ...[...new Set(L6.map((x) => x.detail))].slice(0, 2)],
+      fix: FIXES.R6, count: L6.length, amount: L6.reduce((s, x) => s + x.amount, 0), issueKeys: L6.map((x) => x.orderId)
+    });
+  }
+
+  const rank = { High: 0, Medium: 1, 'Not sure': 2 };
+  causes.sort((a, b) => rank[a.confidence] - rank[b.confidence] || b.amount - a.amount);
+  causes.forEach((c, i) => { c.rank = i + 1; });
+
+  // Ruled out: deploys with no rise in issues after them
+  const blamed = new Set(causes.filter((c) => c.deploy).map((c) => c.deploy));
+  const timed = analysis.issues.filter((i) => i.time !== null);
+  const span = earliest !== null && latest !== null ? Math.max(latest - earliest, HOUR_MS) : HOUR_MS;
+  const ratePerHour = timed.length / (span / HOUR_MS);
+  const ruledOut = deploys.filter((d) => !blamed.has(d)).map((d) => {
+    const after = timed.filter((i) => i.time >= d.time && i.time < d.time + HOUR_MS).length;
+    const rose = after > Math.max(2, ratePerHour * 3);
+    return {
+      deploy: d,
+      reason: rose
+        ? `${deployName(d)} at ${fmtTime(d.time)}: issues rose afterwards (${after} in the next hour), but no rule links them to this deploy. Worth a look.`
+        : `${deployName(d)} at ${fmtTime(d.time)}: no rise in issues in the next hour (${after} issue${after === 1 ? '' : 's'}).`,
+      clean: !rose
+    };
+  });
+
+  const explained = causes.reduce((s, c) => s + c.count, 0);
+  const explainedAmount = causes.reduce((s, c) => s + c.amount, 0);
+  return { causes, ruledOut, explainedCount: Math.min(explained, analysis.totalCount), explainedAmount: Math.min(explainedAmount, analysis.totalAmount) };
+}
+
+const HOUR_MS = 3600 * 1000;
+
+return { fmtTime, deployName, FIXES, diagnose };
+})();
+const __m_engine_lab = (() => {
+// Blind Lab: generates a realistic sale day, secretly injects 2–3 payment faults,
+// and keeps the ground truth aside so Paritas can be scored without seeing it.
+
+const MIN = 60 * 1000;
+
+const FAULTS = {
+  webhook_outage: { label: 'Webhook outage after a deploy', rule: 'R1' },
+  missing_idempotency: { label: 'Retries without an idempotency key', rule: 'R2' },
+  float_bug: { label: 'Money stored as float (₹0.01 drift)', rule: 'R3' },
+  trusting_redirect: { label: 'Order marked paid from the redirect', rule: 'R4' },
+  late_upi: { label: 'Late UPI success after the order failed', rule: 'R5' },
+  stuck_refunds: { label: 'Refunds never sent to the gateway', rule: 'R6' }
+};
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+function stamp(t) {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+const SERVICES = ['checkout-api', 'catalog', 'search', 'cart', 'notifications'];
+
+function generateSaleDay(seed = Date.now() % 1e9, opts = {}) {
+  const r = rng(seed);
+  const pick = (arr) => arr[Math.floor(r() * arr.length)];
+  const between = (a, b) => a + Math.floor(r() * (b - a + 1));
+  const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+  const day = new Date(2026, 11, 5);                       // 5 Dec 2026, local time
+  const open = new Date(2026, 11, 5, 10, 0, 0).getTime();
+  const close = new Date(2026, 11, 5, 22, 0, 0).getTime();
+  const nOrders = opts.orders ?? 400;
+
+  const faultCount = opts.faultCount ?? between(2, 3);
+  const faults = opts.faults ?? shuffle(Object.keys(FAULTS)).slice(0, faultCount);
+  const has = (f) => faults.includes(f);
+
+  // Deploys: a culprit (only if the outage fault is in play) plus decoys far from it.
+  const deploys = [];
+  let outage = null;
+  if (has('webhook_outage')) {
+    const t = open + between(150, 540) * MIN;              // 12:30–19:00
+    deploys.push({ time: t, service: 'checkout-api', version: `v2.${between(3, 9)}` });
+    const start = t + between(2, 6) * MIN;
+    outage = { start, end: start + 20 * MIN };
+  }
+  const decoyCount = between(2, 3);
+  let guard = 0;
+  while (deploys.length < decoyCount + (outage ? 1 : 0) && guard++ < 200) {
+    const t = open + between(20, 700) * MIN;
+    if (outage && Math.abs(t - outage.start) < 120 * MIN) continue;
+    if (deploys.some((d) => Math.abs(d.time - t) < 60 * MIN)) continue;
+    const svc = pick(SERVICES.filter((s) => s !== 'checkout-api'));
+    deploys.push({ time: t, service: svc, version: `v${between(1, 4)}.${between(0, 9)}` });
+  }
+  deploys.sort((a, b) => a.time - b.time);
+
+  // Base orders: evenly spread, realistic amounts and methods.
+  const orders = [];
+  const payments = [];
+  let payN = 0;
+  const payId = () => 'pay_' + (seed % 100000).toString(36).toUpperCase() + (++payN).toString(36).toUpperCase().padStart(4, '0');
+  for (let i = 0; i < nOrders; i++) {
+    const t = open + Math.floor(((i + r() * 0.9) / nOrders) * (close - open));
+    const rupees = between(199, 4999);
+    const m = r();
+    const method = m < 0.6 ? 'upi' : m < 0.9 ? 'card' : 'netbanking';
+    const order = { order_id: 'ORD-' + (10000 + i), created_at: t, customer_id: 'cus_' + between(1000, 9999), amount: rupees * 100, currency: 'INR', status: 'paid' };
+    const pay = { payment_id: payId(), order_id: order.order_id, created_at: t + between(4, 90) * 1000, amount: rupees * 100, currency: 'INR', status: 'captured', method, refund_amount: 0, refund_status: '' };
+    // Normal life: some genuine failures and genuine, completed refunds (must NOT be flagged).
+    const roll = r();
+    if (roll < 0.04) { order.status = 'failed'; pay.status = 'failed'; }
+    else if (roll < 0.06) { order.status = 'refunded'; pay.status = 'refunded'; pay.refund_amount = pay.amount; pay.refund_status = 'processed'; }
+    orders.push(order);
+    payments.push(pay);
+  }
+  const payOf = new Map(payments.map((p) => [p.order_id, p]));
+  const taken = new Set();
+  const clean = (o) => o.status === 'paid' && !taken.has(o.order_id) && (!outage || o.created_at < outage.start - 5 * MIN || o.created_at > outage.end + 5 * MIN);
+  const take = (n, filter = () => true, spacingMin = 0) => {
+    const chosen = [];
+    for (const o of shuffle(orders)) {
+      if (chosen.length >= n) break;
+      if (!clean(o) || !filter(o)) continue;
+      if (spacingMin && chosen.some((c) => Math.abs(c.created_at - o.created_at) < spacingMin * MIN)) continue;
+      chosen.push(o); taken.add(o.order_id);
+    }
+    return chosen;
+  };
+
+  const truth = [];
+
+  if (outage) {
+    const hit = orders.filter((o) => o.created_at >= outage.start && o.created_at <= outage.end && o.status === 'paid');
+    hit.forEach((o) => { o.status = 'failed'; taken.add(o.order_id); });
+    truth.push({ fault: 'webhook_outage', count: hit.length, deploy: deploys.find((d) => d.service === 'checkout-api') });
+  }
+  if (has('missing_idempotency')) {
+    const hit = take(between(3, 6));
+    hit.forEach((o) => {
+      const first = payOf.get(o.order_id);
+      payments.push({ ...first, payment_id: payId(), created_at: first.created_at + between(5, 40) * 1000 });
+    });
+    truth.push({ fault: 'missing_idempotency', count: hit.length });
+  }
+  if (has('float_bug')) {
+    const hit = take(between(4, 8));
+    hit.forEach((o) => { payOf.get(o.order_id).amount += r() < 0.5 ? 1 : -1; });
+    truth.push({ fault: 'float_bug', count: hit.length });
+  }
+  if (has('trusting_redirect')) {
+    const hit = take(between(2, 5));
+    hit.forEach((o) => { payOf.get(o.order_id).status = 'failed'; });
+    truth.push({ fault: 'trusting_redirect', count: hit.length });
+  }
+  if (has('late_upi')) {
+    const hit = take(between(3, 6), (o) => payOf.get(o.order_id).method === 'upi', 45);
+    hit.forEach((o) => { o.status = 'failed'; payOf.get(o.order_id).created_at = o.created_at + between(12, 40) * MIN; });
+    truth.push({ fault: 'late_upi', count: hit.length });
+  }
+  if (has('stuck_refunds')) {
+    const hit = take(between(2, 4));
+    hit.forEach((o) => {
+      const back = between(6, 9) * 24 * 60 * MIN;
+      o.created_at -= back; o.status = 'refunded';
+      const p = payOf.get(o.order_id); p.created_at -= back;   // captured long ago, never refunded
+    });
+    truth.push({ fault: 'stuck_refunds', count: hit.length });
+  }
+
+  payments.sort((a, b) => a.created_at - b.created_at);
+  orders.sort((a, b) => a.created_at - b.created_at);
+
+  // Export shapes: orders like a store database (rupees), payments like a Razorpay export (paise).
+  const ordersCsv = orders.map((o) => ({ order_id: o.order_id, created_at: stamp(o.created_at), customer_id: o.customer_id, amount: (o.amount / 100).toFixed(2), currency: o.currency, status: o.status }));
+  const paymentsCsv = payments.map((p) => ({ id: p.payment_id, order_id: p.order_id, created_at: stamp(p.created_at), amount: p.amount, currency: p.currency, status: p.status, method: p.method, amount_refunded: p.refund_amount, refund_status: p.refund_status }));
+  const deploysCsv = deploys.map((d) => ({ deployed_at: stamp(d.time), service: d.service, version: d.version }));
+
+  return { seed, day, faults, truth, ordersCsv, paymentsCsv, deploysCsv };
+}
+
+// Compare Paritas's causes with the hidden truth.
+function scoreLab(truth, causes) {
+  const rows = truth.map((t) => {
+    const want = FAULTS[t.fault].rule;
+    const found = causes.find((c) => c.rule === want);
+    let match = !!found;
+    if (match && t.fault === 'webhook_outage') match = !!found.deploy && found.deploy.service === t.deploy.service && found.deploy.version === t.deploy.version;
+    return { fault: t.fault, label: FAULTS[t.fault].label, found: found ?? null, match };
+  });
+  const truthRules = new Set(truth.map((t) => FAULTS[t.fault].rule));
+  const falseAlarms = causes.filter((c) => !truthRules.has(c.rule));
+  return { rows, caught: rows.filter((x) => x.match).length, total: rows.length, falseAlarms };
+}
+
+return { FAULTS, rng, stamp, generateSaleDay, scoreLab };
+})();
+const __m_engine_resolve = (() => {
+// Customer lookup: from a payment ID, order ID or amount to a verdict and a ready reply.
+
+const { fmtTime } = __m_engine_trace;
+function money(minor, currency = 'INR') {
+  const sym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '₹';
+  const neg = minor < 0;
+  const v = Math.abs(minor) / 100;
+  const locale = currency === 'INR' ? 'en-IN' : 'en-US';
+  const digits = Number.isInteger(v) ? 0 : 2;
+  return (neg ? '−' : '') + sym + v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: 2 });
+}
+
+const fmtDate = (t) => {
+  if (t === null || t === undefined) return '';
+  const d = new Date(t);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' + fmtTime(t);
+};
+
+const VERDICTS = {
+  L1: { label: 'Charged, no order', tone: 'bad', summary: 'The customer is right: they paid and got nothing.' },
+  L2: { label: 'Charged twice', tone: 'bad', summary: 'The customer was charged more than once for one order.' },
+  L3: { label: 'Paid, but no money received', tone: 'warn', summary: 'The order says paid, but the gateway has no captured payment.' },
+  L4: { label: 'Amount mismatch', tone: 'warn', summary: 'The amount charged differs from the order total.' },
+  L5: { label: 'Payment still pending', tone: 'warn', summary: 'The payment has not completed at the gateway.' },
+  L6: { label: 'Refund not completed', tone: 'bad', summary: 'The refund is recorded on one side only.' }
+};
+
+function lookup({ orders, payments, analysis, causes }, query) {
+  const q = String(query ?? '').trim();
+  if (!q) return { status: 'empty' };
+  const ql = q.toLowerCase();
+  const amountQuery = q.replace(/[₹$,\s]/g, '');
+  const isAmount = /^\d+(\.\d{1,2})?$/.test(amountQuery) && !/^ord|^pay/i.test(q);
+
+  let pays = payments.filter((p) => p.paymentId.toLowerCase() === ql || p.orderId.toLowerCase() === ql);
+  let order = orders.find((o) => o.orderId.toLowerCase() === ql) ?? null;
+  if (!order && pays.length) order = orders.find((o) => o.orderId === pays[0].orderId) ?? null;
+  if (order) pays = payments.filter((p) => p.orderId === order.orderId);
+
+  if (!order && !pays.length && isAmount) {
+    const minor = Math.round(Number(amountQuery) * 100);
+    const matches = payments.filter((p) => p.amount === minor);
+    if (matches.length) return { status: 'choose', matches: matches.slice(0, 12), note: `${matches.length} payment${matches.length === 1 ? '' : 's'} of ${money(minor, matches[0].currency)}. Pick one.` };
+  }
+  if (!order && !pays.length) return { status: 'notfound' };
+
+  const ids = new Set([...(order ? [order.orderId] : []), ...pays.map((p) => p.paymentId)]);
+  const issue = analysis.issues.find((i) => ids.has(i.paymentId) || (order && i.orderId === order.orderId));
+  const cause = issue ? causes.find((c) => c.issueKeys.includes(issue.paymentId) || c.issueKeys.includes(issue.orderId)) : null;
+  const currency = pays[0]?.currency ?? order?.currency ?? 'INR';
+  const main = issue ? (pays.find((p) => p.paymentId === issue.paymentId) ?? pays[0]) : pays[0];
+
+  let verdict, actions, reply;
+  if (issue) {
+    verdict = VERDICTS[issue.type];
+    ({ actions, reply } = replyFor(issue, order, main, currency));
+  } else if (order && order.status === 'paid') {
+    verdict = { label: 'Order exists and is paid', tone: 'good', summary: 'Payment and order agree. The confirmation may not have reached the customer.' };
+    actions = ['Resend the order confirmation'];
+    reply = `Hi, thank you for reaching out.\nYour payment of ${money(order.amount, currency)} on ${fmtDate(main?.time ?? order.time)} was successful and your order ${order.orderId} is confirmed. We have just resent the confirmation email; please also check your spam folder.\nLet us know if there is anything else we can help with.`;
+  } else if (main && main.status === 'failed') {
+    verdict = { label: 'Payment failed, no money taken', tone: 'good', summary: 'The gateway shows this payment failed, so the customer was not charged.' };
+    actions = ['Ask the customer to try again'];
+    reply = `Hi, thank you for reaching out.\nOur payment partner shows that this payment did not go through, so no money was taken. If your bank shows a debit, it is a temporary hold that your bank will release, usually within 5–7 working days.\nYou can place the order again at any time.`;
+  } else {
+    verdict = { label: 'No problem found', tone: 'good', summary: 'Payment and order records agree.' };
+    actions = [];
+    reply = '';
+  }
+
+  return {
+    status: 'found', verdict, issue, cause, actions, reply,
+    payment: main ? { id: main.paymentId, amount: money(main.amount, currency), method: main.method.toUpperCase(), status: main.status, time: fmtDate(main.time) } : null,
+    order: order ? { id: order.orderId, amount: money(order.amount, currency), status: order.status, time: fmtDate(order.time) } : null,
+    extraPayments: pays.length > 1 ? pays.length - 1 : 0
+  };
+}
+
+function replyFor(issue, order, pay, currency) {
+  const amt = money(issue.amount, currency);
+  const when = fmtDate(pay?.time ?? issue.time);
+  const method = (pay?.method ?? 'payment').toUpperCase();
+  switch (issue.type) {
+    case 'L1': return {
+      actions: ['Create the order', `Refund ${amt}`],
+      reply: `Hi, thank you for reaching out, and sorry for the trouble.\nWe received your payment of ${amt} (${method}, ${when}), but a problem on our side stopped your order from being created. We are placing your order${order ? ' ' + order.orderId : ''} now and you will get a confirmation email shortly.\nIf you would rather have a refund, reply to this message and we will refund the full amount to your original payment method.`
+    };
+    case 'L2': return {
+      actions: [`Refund the extra ${amt}`],
+      reply: `Hi, thank you for reaching out, and sorry about this.\nYou were charged twice for order ${issue.orderId} because of a problem on our side. We have started a refund of the extra ${amt} to your original payment method. You should see it in 5–7 working days, depending on your bank.\nYour order itself is confirmed and on its way.`
+    };
+    case 'L6': return {
+      actions: [`Retry the refund of ${amt}`],
+      reply: `Hi, thank you for your patience, and sorry for the delay.\nYour refund of ${amt} for order ${issue.orderId} did not go through on our side. We have now sent it again to your original payment method. You should see it in 5–7 working days, depending on your bank.`
+    };
+    case 'L5': return {
+      actions: ['Check the payment status with the gateway'],
+      reply: `Hi, thank you for reaching out.\nYour payment of ${amt} (${method}, ${when}) is still pending with the bank, so it has not reached us yet. Pending UPI payments are usually reversed to your account automatically by your bank within a few working days.\nIf the money has not come back after that, reply here with your UPI reference number and we will follow up.`
+    };
+    case 'L4': return {
+      actions: [issue.diff > 0 ? `Refund the difference of ${amt}` : `Absorb or collect the difference of ${amt}`],
+      reply: issue.diff > 0
+        ? `Hi, thank you for pointing this out.\nYou were charged ${amt} more than your order total because of a rounding problem on our side. We are refunding the difference to your original payment method.`
+        : ''
+    };
+    case 'L3': return { actions: ['Hold the shipment', 'Verify the payment with the gateway'], reply: '' };
+    default: return { actions: [], reply: '' };
+  }
+}
+
+return { money, lookup };
+})();
+const __m_engine_index = (() => {
+// One call from raw CSV text to a full Paritas report.
+const { parseCSV, toCSV } = __m_engine_csv;
+const { detectColumns, normalizeOrders, normalizePayments, normalizeDeploys, reconcileUnits } = __m_engine_normalize;
+const { analyze, LEAK_TYPES } = __m_engine_detect;
+const { diagnose, fmtTime, deployName } = __m_engine_trace;
+const { generateSaleDay, scoreLab, FAULTS } = __m_engine_lab;
+const { lookup, money } = __m_engine_resolve;
+
+// Returns { ok: true, report } or { ok: false, problems } with friendly, specific messages.
+function runCheck({ ordersText, paymentsText, deploysText = '', overrides = {} }) {
+  const started = Date.now();
+  const problems = [];
+  const o = parseCSV(ordersText);
+  const p = parseCSV(paymentsText);
+  if (!o.rows.length) problems.push({ file: 'orders', message: 'The orders file is empty or is not a CSV file.' });
+  if (!p.rows.length) problems.push({ file: 'payments', message: 'The payments file is empty or is not a CSV file.' });
+  if (problems.length) return { ok: false, problems };
+
+  const oc = detectColumns(o.headers, 'orders', overrides.orders);
+  const pc = detectColumns(p.headers, 'payments', overrides.payments);
+  for (const f of oc.missing) problems.push({ file: 'orders', field: f, headers: o.headers, message: `We couldn't find a column for "${f}" in your orders file.` });
+  for (const f of pc.missing) problems.push({ file: 'payments', field: f, headers: p.headers, message: `We couldn't find a column for "${f}" in your payments file.` });
+  if (problems.length) return { ok: false, problems, ordersHeaders: o.headers, paymentsHeaders: p.headers };
+
+  const no = normalizeOrders(o.rows, oc.mapping, { minorUnits: overrides.ordersMinor });
+  const np = normalizePayments(p.rows, pc.mapping, { minorUnits: overrides.paymentsMinor });
+  const warnings = [...no.warnings, ...np.warnings];
+  const unitNote = reconcileUnits(no.orders, np.payments);
+  if (unitNote) warnings.push(unitNote);
+  const deploys = deploysText.trim() ? normalizeDeploys(parseCSV(deploysText).rows) : [];
+
+  const analysis = analyze({ orders: no.orders, payments: np.payments });
+  const trace = diagnose(analysis, deploys);
+  return {
+    ok: true,
+    report: {
+      orders: no.orders, payments: np.payments, deploys, analysis, trace, warnings,
+      mapping: { orders: oc.mapping, payments: pc.mapping },
+      elapsedMs: Date.now() - started
+    }
+  };
+}
+
+function labDataset(seed, opts) {
+  const lab = generateSaleDay(seed, opts);
+  return {
+    lab,
+    ordersText: toCSV(lab.ordersCsv),
+    paymentsText: toCSV(lab.paymentsCsv),
+    deploysText: toCSV(lab.deploysCsv)
+  };
+}
+
+return { parseCSV, toCSV, detectColumns, analyze, diagnose, generateSaleDay, scoreLab, lookup, money, fmtTime, deployName, LEAK_TYPES, FAULTS, runCheck, labDataset };
+})();
+const __m_app = (() => {
+const { runCheck, labDataset, scoreLab, lookup, money, fmtTime, deployName, LEAK_TYPES, toCSV } = __m_engine_index;
+const $app = document.getElementById('app');
+const $strip = document.getElementById('strip');
+const VIEWS = ['home', 'check', 'trace', 'resolve', 'lab'];
+
+const state = {
+  files: { orders: null, payments: null, deploys: null },   // { name, text }
+  overrides: { orders: {}, payments: {} },
+  problems: null,
+  report: null,
+  source: '',
+  openLeak: null,
+  query: '',
+  found: null,
+  lab: null,             // { data, report, score, revealed }
+  labRuns: 0, labCaught: 0, labTotal: 0
+};
+
+// ---------- helpers ----------
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cur = () => state.report?.analysis.currency ?? 'INR';
+const m = (minor) => money(minor, cur());
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+function download(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg); }
+  catch { toast('Copy failed: select the text and copy it manually.'); }
+}
+const view = () => { const v = location.hash.slice(1); return VIEWS.includes(v) ? v : 'home'; };
+const go = (v) => { if (location.hash !== '#' + v) location.hash = v; else render(); };
+
+// ---------- running a check ----------
+function run(texts, source) {
+  const res = runCheck({ ...texts, overrides: state.overrides });
+  if (!res.ok) { state.problems = res; render(); return false; }
+  state.problems = null;
+  state.report = res.report;
+  state.source = source;
+  state.openLeak = null; state.found = null; state.query = '';
+  return true;
+}
+function runUploaded() {
+  const { orders, payments, deploys } = state.files;
+  if (!orders || !payments) { toast('Add both the orders and the payments file.'); return; }
+  if (run({ ordersText: orders.text, paymentsText: payments.text, deploysText: deploys?.text ?? '' }, 'upload')) go('check');
+}
+const SAMPLE = [20261205, { faults: ['webhook_outage', 'missing_idempotency', 'float_bug', 'late_upi'] }];
+function loadSample() {
+  const d = labDataset(...SAMPLE);
+  state.files = {
+    orders: { name: 'sample-orders.csv', text: d.ordersText },
+    payments: { name: 'sample-payments.csv', text: d.paymentsText },
+    deploys: { name: 'sample-deploys.csv', text: d.deploysText }
+  };
+  if (run({ ordersText: d.ordersText, paymentsText: d.paymentsText, deploysText: d.deploysText }, 'sample')) go('check');
+}
+
+// ---------- strip ----------
+function strip(v) {
+  if (!state.report || !['check', 'trace', 'resolve'].includes(v)) { $strip.innerHTML = ''; return; }
+  const r = state.report;
+  const f = state.files;
+  $strip.innerHTML = `<div class="strip"><div class="wrap strip-inner">
+    <span class="chip chip-ok">● Files never leave your browser</span>
+    <span class="chip mono">${esc(f.orders?.name ?? 'orders.csv')} · ${r.orders.length} rows</span>
+    <span class="chip mono">${esc(f.payments?.name ?? 'payments.csv')} · ${r.payments.length} rows</span>
+    ${r.deploys.length ? `<span class="chip mono">${esc(f.deploys?.name ?? 'deploys.csv')} · ${plural(r.deploys.length, 'deploy')}</span>` : ''}
+    <span class="chip">Checked in ${(Math.max(r.elapsedMs, 1) / 1000).toFixed(2)} s</span>
+  </div></div>`;
+}
+
+// ---------- views ----------
+function viewHome() {
+  const f = state.files;
+  const drop = (key, title, hint, optional) => `
+    <label class="drop ${f[key] ? 'ok' : ''} ${optional ? 'optional' : ''}">
+      <strong>${title}${optional ? ' <span class="muted" style="font-weight:500">(optional)</span>' : ''}</strong>
+      <span class="muted" style="font-size:13px">${hint}</span>
+      ${f[key] ? `<span class="file-ok">✓ ${esc(f[key].name)}</span>` : ''}
+      <input type="file" accept=".csv,text/csv" data-file="${key}">
+    </label>`;
+  return `<div class="row" style="gap:32px;align-items:stretch">
+    <section class="hero">
+      <span class="kicker">SENTRY FOR MONEY</span>
+      <h1>Find the money your checkout lost silently, and the bug that lost it.</h1>
+      <p>Dashboards only show errors. A dropped webhook or a retried charge throws no error, so customers get charged with no order, or charged twice. Paritas finds every one, traces it to the deploy or bug that caused it, and tells support what to say.</p>
+      <div class="actions">
+        <button class="btn btn-primary btn-lg" data-action="sample">See it on a sample sale day</button>
+        <a class="btn btn-outline btn-lg" href="#lab">Try the Blind Lab</a>
+      </div>
+      <div class="steps">
+        <div class="step"><b>1 · DETECT</b><span>Every leak, in ₹ or $</span><small>Charged with no order, double charges, stuck refunds, UPI stuck pending.</small></div>
+        <div class="step"><b>2 · TRACE</b><span>The bug behind it</span><small>Matched to the deploy that caused it, with evidence and the code fix.</small></div>
+        <div class="step"><b>3 · RESOLVE</b><span>What to tell the customer</span><small>Search a payment, get the verdict and a ready reply.</small></div>
+      </div>
+    </section>
+    <section class="card upload" aria-label="Upload files">
+      <h2 style="font-size:20px">Check your data</h2>
+      ${drop('orders', 'Orders file (CSV)', 'Exported from your own database: order_id, amount, status, created_at…')}
+      ${drop('payments', 'Payments file (CSV)', 'Razorpay, Stripe, PayU, Cashfree or any gateway export')}
+      ${drop('deploys', 'Deploy times', 'Columns deployed_at, service, version. Lets Paritas name the deploy that caused a problem.', true)}
+      ${problemsBlock()}
+      <button class="btn btn-dark btn-lg" data-action="run" ${f.orders && f.payments ? '' : 'disabled'}>Run check</button>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:13px">
+        <span style="color:var(--green-ink);font-weight:600">● Your files never leave your browser</span>
+        <button class="link-btn" data-action="download-sample" style="font-size:13px">Download sample files</button>
+      </div>
+    </section>
+  </div>`;
+}
+
+function problemsBlock() {
+  const p = state.problems;
+  if (!p) return '';
+  const items = p.problems.map((x) => {
+    if (!x.field) return `<span>${esc(x.message)}</span>`;
+    const headers = x.file === 'orders' ? p.ordersHeaders : p.paymentsHeaders;
+    return `<label>${esc(x.message)} Pick it:
+      <select data-map="${x.file}" data-field="${x.field}">
+        <option value="">Choose a column…</option>
+        ${headers.map((h) => `<option value="${esc(h)}">${esc(h)}</option>`).join('')}
+      </select></label>`;
+  }).join('');
+  return `<div class="problems" role="alert">${items}</div>`;
+}
+
+function emptyState(title, text) {
+  return `<section class="card empty">
+    <h2 style="font-size:20px">${title}</h2>
+    <p class="muted" style="margin:0">${text}</p>
+    <div class="actions" style="justify-content:center">
+      <button class="btn btn-primary" data-action="sample">Load a sample sale day</button>
+      <a class="btn" href="#home">Upload my files</a>
+    </div>
+  </section>`;
+}
+
+function chart(r) {
+  const pays = r.payments.filter((p) => p.time !== null);
+  if (!pays.length || r.analysis.latest === null) return '';
+  const end = r.analysis.latest;
+  const recent = pays.map((p) => p.time).filter((t) => t > end - 24 * 3600e3);
+  const HALF = 30 * 60e3;
+  const start = Math.floor(Math.min(...recent) / HALF) * HALF;
+  const n = 24;
+  const step = Math.max(Math.ceil((end - start) / n / (15 * 60e3)) * 15 * 60e3, 15 * 60e3);
+  const bins = Array.from({ length: n }, (_, i) => ({ t: start + i * step, count: 0, deploys: [] }));
+  const idx = (t) => Math.min(n - 1, Math.floor((t - start) / step));
+  for (const i of r.analysis.issues) if (i.time !== null && i.time >= start) bins[idx(i.time)].count++;
+  for (const d of r.deploys) if (d.time >= start && d.time <= end) bins[idx(d.time)].deploys.push(d);
+  const max = Math.max(1, ...bins.map((b) => b.count));
+  const avg = bins.reduce((s, b) => s + b.count, 0) / n;
+  const r1 = r.trace.causes.find((c) => c.rule === 'R1');
+  return `<section class="card stack" style="gap:14px">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline">
+      <h2 style="font-size:17px">Issues through the day</h2>
+      <span class="muted" style="font-size:13px">Each bar = ${Math.round(step / 60e3)} minutes · <span style="color:var(--blue);font-weight:700">▼</span> = deploy</span>
+    </div>
+    <div class="table-wrap">
+      <div class="chart" role="img" aria-label="Issues over time with deploy markers">
+        ${bins.map((b) => `<div class="bar-col" title="${fmtTime(b.t)}: ${plural(b.count, 'issue')}${b.deploys.length ? ' · deploy ' + esc(b.deploys.map(deployName).join(', ')) : ''}">
+          <span class="dep mono">${b.deploys.length ? '▼ ' + esc(b.deploys[0].version || b.deploys[0].service) : ''}</span>
+          <div class="bar ${b.count >= 3 && b.count >= avg * 3 ? 'spike' : ''}" style="height:${4 + Math.round((b.count / max) * 110)}px"></div>
+        </div>`).join('')}
+      </div>
+      <div class="axis">${bins.map((b, i) => `<span class="mono">${i % 4 === 0 ? fmtTime(b.t) : ''}</span>`).join('')}</div>
+    </div>
+    ${r1 ? `<p class="callout callout-red">Spike: ${r1.count} issues between ${fmtTime(r1.windowStart)} and ${fmtTime(r1.windowEnd)}${r1.deploy ? `, starting soon after deploy <span class="mono">${esc(deployName(r1.deploy))}</span>` : ''}. <a href="#trace" style="font-weight:700">See the trace →</a></p>` : ''}
+  </section>`;
+}
+
+function viewCheck() {
+  const r = state.report;
+  if (!r) return emptyState('No data checked yet', 'Upload your orders and payments files, or load a sample sale day to see Paritas in action.');
+  const a = r.analysis;
+  const order = ['L1', 'L2', 'L6', 'L3', 'L5', 'L4'];
+  const cards = order.map((k) => a.byType[k]).sort((x, y) => (y.count > 0) - (x.count > 0) || y.amount - x.amount);
+  const open = state.openLeak && a.byType[state.openLeak];
+  const ruled = r.trace.ruledOut.filter((x) => x.clean).length;
+  return `<div class="stack">
+    ${r.warnings.length ? `<p class="callout callout-amber">${r.warnings.slice(0, 3).map(esc).join('<br>')}${r.warnings.length > 3 ? `<br>…and ${r.warnings.length - 3} more` : ''}</p>` : ''}
+    <section class="card summary">
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <span class="eyebrow">MONEY AT RISK</span>
+        <span class="big-money ${a.totalCount ? '' : 'zero'}">${m(a.totalAmount)}</span>
+        <span class="muted">${plural(a.totalCount, 'issue')} across ${plural(a.orderCount, 'order')} and ${plural(a.paymentCount, 'payment')}</span>
+      </div>
+      <div class="minis">
+        <div class="mini mini-red"><b>${a.byType.L1.count}</b><span>customers charged with no order</span></div>
+        <div class="mini mini-blue"><b>${r.trace.causes.length}</b><span>root causes found</span></div>
+        <div class="mini mini-grey"><b>${ruled}</b><span>deploys ruled out</span></div>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="#trace">See why it happened →</a>
+        <button class="btn" data-action="copy-summary">Copy safe summary</button>
+        <button class="btn" data-action="download-issues" ${a.totalCount ? '' : 'disabled'}>Download issues CSV</button>
+      </div>
+    </section>
+    <section class="leaks" aria-label="Leaks by type">
+      ${cards.map((c) => `<button class="leak ${c.count ? '' : 'clear'}" data-leak="${c.key}" aria-expanded="${state.openLeak === c.key}" ${c.count ? '' : 'disabled'}>
+        <span style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%">
+          <span class="pill ${c.count ? 'pill-' + c.severity : 'pill-good'}">${c.count ? c.severity : 'Clear'}</span>
+          <span class="mono muted" style="font-size:13px">${plural(c.count, 'issue')}</span>
+        </span>
+        <h3>${c.title}</h3>
+        <span class="amt">${m(c.amount)}</span>
+        <p>${c.meaning}</p>
+        ${c.count ? `<span class="act">Action: ${c.action} · ${state.openLeak === c.key ? 'Hide' : 'View'} rows</span>` : ''}
+      </button>`).join('')}
+    </section>
+    ${open ? issueTable(open) : ''}
+    ${chart(r)}
+  </div>`;
+}
+
+function issueTable(group) {
+  return `<section class="card stack" style="gap:12px" id="rows">
+    <h2 style="font-size:17px">${group.title}: ${plural(group.count, 'issue')}</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>ORDER</th><th>PAYMENT</th><th>AMOUNT</th><th>METHOD</th><th>TIME</th><th>WHAT WE SEE</th><th></th></tr></thead>
+      <tbody>${group.issues.slice(0, 200).map((i) => `<tr>
+        <td class="mono">${esc(i.orderId || '—')}</td><td class="mono">${esc(i.paymentId || '—')}</td>
+        <td>${m(i.amount)}</td><td>${esc((i.method || '').toUpperCase())}</td>
+        <td class="mono">${i.time !== null ? fmtTime(i.time) : '—'}</td><td>${esc(i.detail)}</td>
+        <td><button class="link-btn" data-lookup="${esc(i.paymentId || i.orderId)}">Look up</button></td></tr>`).join('')}
+      </tbody></table></div>
+    ${group.count > 200 ? `<span class="muted">Showing 200 of ${group.count}. Download the CSV for all.</span>` : ''}
+  </section>`;
+}
+
+function viewTrace() {
+  const r = state.report;
+  if (!r) return emptyState('Nothing to trace yet', 'Run a money check first. Root causes appear here, with evidence and fixes.');
+  const t = r.trace;
+  const rest = r.analysis.totalCount - t.explainedCount;
+  return `<div class="stack" style="gap:18px">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <h1 style="font-size:30px;font-weight:800">Why did this happen?</h1>
+        <span class="muted">${t.causes.length ? `${plural(t.causes.length, 'root cause')} explain ${t.explainedCount} of ${plural(r.analysis.totalCount, 'issue')} (${m(t.explainedAmount)} of ${m(r.analysis.totalAmount)}).` : 'No clear root cause found.'}</span>
+      </div>
+      <span class="badge-dark">J.A.R.V.I.S. engine · rules decide, AI explains</span>
+    </div>
+    ${t.causes.map((c) => `<article class="card cause">
+      <div class="cause-main">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <span class="rank mono">#${c.rank}</span>
+          <span class="pill conf-${c.confidence.split(' ')[0]}">Confidence: ${c.confidence}</span>
+          <span class="muted" style="font-size:13px">${plural(c.count, 'issue')} · ${m(c.amount)}</span>
+        </div>
+        <h2>${esc(c.title)}</h2>
+        <span class="eyebrow" style="font-size:12px">EVIDENCE</span>
+        <ul>${c.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>
+      </div>
+      <div class="cause-fix">
+        <span class="eyebrow" style="font-size:12px">SUGGESTED FIX</span>
+        <pre class="code">${esc(c.fix)}</pre>
+        <button class="btn" data-copy-fix="${c.rank}">Copy fix</button>
+      </div>
+    </article>`).join('')}
+    ${t.ruledOut.length || rest > 0 ? `<section class="ruled">
+      <h2 style="font-size:16px;color:var(--ink)">Ruled out</h2>
+      ${t.ruledOut.map((x) => `<span>${esc(x.reason)}</span>`).join('')}
+      ${rest > 0 ? `<span>${plural(rest, 'issue')} ha${rest === 1 ? 's' : 've'} no clear cause and look${rest === 1 ? 's' : ''} random. Check your gateway's status page for those times.</span>` : ''}
+    </section>` : ''}
+    ${!r.deploys.length ? `<p class="callout callout-blue">Tip: add your deploy times on the Home tab and Paritas can name the deploy behind each problem.</p>` : ''}
+  </div>`;
+}
+
+function viewResolve() {
+  const r = state.report;
+  if (!r) return emptyState('Load data to look up customers', 'Customer lookup searches the files from your latest money check.');
+  const f = state.found;
+  const examples = [];
+  const r1 = r.trace.causes.find((c) => c.rule === 'R1');
+  const l1 = r1 ? r1.issueKeys[0] : r.analysis.byType.L1.issues[0]?.paymentId; if (l1) examples.push(l1);
+  const l2 = r.analysis.byType.L2.issues[0]; if (l2) examples.push(l2.orderId);
+  const okOrder = r.orders.find((o) => o.status === 'paid'); if (okOrder) examples.push(okOrder.orderId);
+  return `<div class="row" style="align-items:flex-start">
+    <form class="card search-card" data-form="lookup">
+      <h1 style="font-size:24px;font-weight:800">Customer says they were charged?</h1>
+      <p class="muted" style="margin:0;font-size:14px">Search a payment ID, an order ID or an amount.</p>
+      <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">Search
+        <input class="mono" name="q" value="${esc(state.query)}" placeholder="pay_… or ORD-… or 1299" autocomplete="off">
+      </label>
+      <button class="btn btn-primary" type="submit">Find payment</button>
+      ${examples.length ? `<div class="try"><span class="muted">Try:</span>${examples.map((e) => `<button type="button" class="mono" data-lookup="${esc(e)}">${esc(e)}</button>`).join('')}</div>` : ''}
+    </form>
+    <section class="verdict-col">${f ? verdictBlock(f) : `<div class="card empty" style="padding:40px"><p class="muted" style="margin:0">The verdict and a ready reply for the customer appear here.</p></div>`}</section>
+  </div>`;
+}
+
+function verdictBlock(f) {
+  if (f.status === 'notfound') return `<div class="card"><h2 style="font-size:18px">Not found in these files</h2><p class="muted">No payment or order matches “${esc(state.query)}”. Check the ID, or the customer may have paid with a different account. Payments made after your export won't be in these files.</p></div>`;
+  if (f.status === 'choose') return `<div class="card stack" style="gap:10px"><h2 style="font-size:18px">${esc(f.note)}</h2>${f.matches.map((p) => `<button class="btn" style="justify-content:flex-start" data-lookup="${esc(p.paymentId)}"><span class="mono">${esc(p.paymentId)}</span> · ${esc(p.orderId || 'no order')} · ${p.time !== null ? fmtTime(p.time) : ''} · ${esc(p.status)}</button>`).join('')}</div>`;
+  if (f.status !== 'found') return '';
+  const tone = f.verdict.tone === 'bad' ? 'pill-bad' : f.verdict.tone === 'warn' ? 'pill-warn' : 'pill-good';
+  return `<article class="card stack" style="gap:14px">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+        <span class="pill ${tone}" style="font-size:13px;padding:5px 12px">${esc(f.verdict.label)}</span>
+        <span class="muted" style="font-size:14px">${esc(f.verdict.summary)}</span>
+      </div>
+      <div class="facts">
+        ${f.payment ? `<div class="fact"><b>PAYMENT</b><span class="mono" style="font-weight:700">${esc(f.payment.id)}</span><span>${esc(f.payment.amount)} · ${esc(f.payment.method)} · ${esc(f.payment.status)} ${esc(f.payment.time)}</span>${f.extraPayments ? `<span style="color:var(--red);font-weight:600">+${plural(f.extraPayments, 'more payment')} for this order</span>` : ''}</div>` : '<div class="fact"><b>PAYMENT</b><span>None found at the gateway</span></div>'}
+        ${f.order ? `<div class="fact"><b>ORDER</b><span class="mono" style="font-weight:700">${esc(f.order.id)}</span><span>${esc(f.order.amount)} · status: ${esc(f.order.status)} · ${esc(f.order.time)}</span></div>` : '<div class="fact"><b>ORDER</b><span>No order found in your system</span></div>'}
+      </div>
+      ${f.cause ? `<p class="callout callout-blue">Likely cause: <a href="#trace" style="font-weight:700">#${f.cause.rank} ${esc(f.cause.title)}</a></p>` : ''}
+      ${f.actions.length ? `<div class="actions">${f.actions.map((a, i) => `<button class="btn ${i === 0 ? 'btn-primary' : ''}" data-action="act" data-label="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
+    </article>
+    ${f.reply ? `<article class="card stack" style="gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <h2 style="font-size:16px">Reply to the customer</h2>
+        <button class="btn" data-action="copy-reply">Copy reply</button>
+      </div>
+      <p class="reply">${esc(f.reply)}</p>
+    </article>` : ''}`;
+}
+
+function viewLab() {
+  const L = state.lab;
+  const head = `<section class="lab-hero">
+    <div style="display:flex;flex-direction:column;gap:8px;flex:1 1 460px;min-width:0">
+      <span class="eyebrow" style="color:#a9bcff">BLIND LAB</span>
+      <h1>Hide payment bugs. Watch Paritas find them.</h1>
+      <p>We generate a full sale day and secretly inject 2–3 faults. Paritas diagnoses without seeing the answers. Then you reveal the truth.</p>
+    </div>
+    <div class="actions" style="width:auto">
+      <button class="btn btn-primary btn-lg" data-action="simulate">${L ? 'Run again' : 'Simulate a sale day'}</button>
+      <button class="btn btn-ghost-light btn-lg" data-action="reveal" ${L && !L.revealed ? '' : 'disabled'}>Lock in &amp; reveal</button>
+    </div>
+  </section>`;
+  if (!L) return `<div class="stack" style="gap:18px">${head}
+    <section class="card empty"><h2 style="font-size:20px">No sale day yet</h2><p class="muted" style="margin:0">Press “Simulate a sale day” to generate 400 orders with hidden faults.</p></section></div>`;
+  const c = L.report.trace.causes;
+  const rows = c.map((cause) => {
+    const row = L.score.rows.find((x) => x.found === cause);
+    const truth = L.revealed ? (row ? row.label : 'Not injected: false alarm') : 'Hidden until you reveal';
+    const res = L.revealed ? (row && row.match ? '<span class="pill pill-match">✓ MATCH</span>' : '<span class="pill pill-bad">✗ FALSE ALARM</span>') : '<span class="pill pill-locked">Locked</span>';
+    return `<tr><td style="font-weight:600">${esc(cause.title)}</td><td>${cause.confidence}</td><td>${esc(truth)}</td><td>${res}</td></tr>`;
+  });
+  const missed = L.revealed ? L.score.rows.filter((x) => !x.match).map((x) => `<tr><td class="muted">Not found</td><td>—</td><td>${esc(x.label)}</td><td><span class="pill pill-bad">✗ MISS</span></td></tr>`) : [];
+  const decoys = L.report.trace.ruledOut.filter((x) => x.clean).map((x) => deployName(x.deploy));
+  return `<div class="stack" style="gap:18px">${head}
+    <div class="row" style="gap:18px;align-items:flex-start">
+      <section class="card stack" style="flex:3 1 640px;min-width:0;gap:12px">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px">
+          <h2 style="font-size:17px">Paritas's diagnosis</h2>
+          <span class="muted" style="font-size:13px">${L.report.orders.length} orders · ${L.report.payments.length} payments · ${plural(L.report.deploys.length, 'deploy')} · ${plural(L.data.lab.truth.length, 'hidden fault')}</span>
+        </div>
+        <div class="table-wrap"><table style="min-width:560px">
+          <thead><tr><th>PARITAS SAID</th><th>CONFIDENCE</th><th>HIDDEN TRUTH</th><th>RESULT</th></tr></thead>
+          <tbody>${rows.join('')}${missed.join('')}</tbody>
+        </table></div>
+        <div class="actions">
+          <button class="btn" data-action="lab-open">Open this day in Money check</button>
+          <button class="btn" data-action="lab-download">Download this data</button>
+        </div>
+      </section>
+      <aside class="card stack" style="flex:1 1 260px;min-width:0;gap:10px">
+        <span class="eyebrow">SCOREBOARD</span>
+        <span class="score">${L.revealed ? `${L.score.caught}/${L.score.total}` : `?/${L.score.total}`}</span>
+        <span style="font-size:14px;color:var(--ink2)">${L.revealed ? `${L.score.caught === L.score.total && !L.score.falseAlarms.length ? 'Caught every hidden fault · 0 false alarms' : `${L.score.caught} caught · ${L.score.falseAlarms.length} false alarm${L.score.falseAlarms.length === 1 ? '' : 's'}`}` : 'Lock in to see how Paritas did.'}</span>
+        <span class="muted" style="font-size:13px">Session: ${state.labCaught}/${state.labTotal} faults caught in ${plural(state.labRuns, 'run')}.</span>
+        ${L.revealed && decoys.length ? `<span class="muted" style="font-size:13px">Decoy deploy${decoys.length > 1 ? 's' : ''} correctly ruled out: <span class="mono">${esc(decoys.join(', '))}</span></span>` : ''}
+        <button class="btn" data-action="share-lab" ${L.revealed ? '' : 'disabled'}>Share my result</button>
+      </aside>
+    </div>
+  </div>`;
+}
+
+// ---------- render ----------
+function render() {
+  const v = view();
+  document.querySelectorAll('.tabs a').forEach((a) => { if (a.dataset.tab === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  strip(v);
+  $app.innerHTML = { home: viewHome, check: viewCheck, trace: viewTrace, resolve: viewResolve, lab: viewLab }[v]();
+}
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+
+// ---------- events ----------
+$app.addEventListener('change', async (e) => {
+  const input = e.target.closest('[data-file]');
+  if (input && input.files[0]) {
+    const file = input.files[0];
+    if (file.size > 50 * 1024 * 1024) { toast('That file is over 50 MB. Export a shorter date range.'); return; }
+    state.files[input.dataset.file] = { name: file.name, text: await file.text() };
+    state.problems = null; state.overrides = { orders: {}, payments: {} };
+    render();
+    return;
+  }
+  const sel = e.target.closest('[data-map]');
+  if (sel && sel.value) {
+    state.overrides[sel.dataset.map][sel.dataset.field] = sel.value;
+    runUploaded();
+  }
+});
+
+$app.addEventListener('submit', (e) => {
+  const form = e.target.closest('[data-form=lookup]');
+  if (!form) return;
+  e.preventDefault();
+  doLookup(new FormData(form).get('q'));
+});
+
+function doLookup(q) {
+  state.query = String(q ?? '').trim();
+  const r = state.report;
+  state.found = lookup({ orders: r.orders, payments: r.payments, analysis: r.analysis, causes: r.trace.causes }, state.query);
+  if (view() !== 'resolve') go('resolve'); else render();
+}
+
+function newLab() {
+  const seed = Math.floor(Math.random() * 1e9);
+  const data = labDataset(seed);
+  const res = runCheck({ ordersText: data.ordersText, paymentsText: data.paymentsText, deploysText: data.deploysText });
+  state.lab = { data, report: res.report, score: scoreLab(data.lab.truth, res.report.trace.causes), revealed: false };
+}
+
+$app.addEventListener('click', (e) => {
+  const t = e.target.closest('button, [data-action]');
+  if (!t) return;
+  const a = t.dataset.action;
+  if (t.dataset.leak) { state.openLeak = state.openLeak === t.dataset.leak ? null : t.dataset.leak; render(); if (state.openLeak) document.getElementById('rows')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (t.dataset.lookup) { doLookup(t.dataset.lookup); return; }
+  if (t.dataset.copyFix) { const c = state.report.trace.causes.find((x) => String(x.rank) === t.dataset.copyFix); copy(c.fix, 'Fix copied'); return; }
+  switch (a) {
+    case 'sample': loadSample(); break;
+    case 'run': runUploaded(); break;
+    case 'download-sample': {
+      const d = labDataset(...SAMPLE);
+      download('sample-orders.csv', d.ordersText); download('sample-payments.csv', d.paymentsText); download('sample-deploys.csv', d.deploysText);
+      toast('3 sample files downloaded'); break;
+    }
+    case 'copy-summary': {
+      const r = state.report, an = r.analysis;
+      const lines = [`Paritas check: ${m(an.totalAmount)} at risk across ${plural(an.totalCount, 'issue')} (${an.orderCount} orders, ${an.paymentCount} payments).`];
+      for (const k of ['L1', 'L2', 'L6', 'L3', 'L5', 'L4']) if (an.byType[k].count) lines.push(`• ${an.byType[k].title}: ${an.byType[k].count} (${m(an.byType[k].amount)})`);
+      if (r.trace.causes.length) { lines.push('Root causes:'); r.trace.causes.forEach((c) => lines.push(`${c.rank}. ${c.title} (confidence: ${c.confidence})`)); }
+      lines.push('Checked with Paritas');
+      copy(lines.join('\n'), 'Summary copied: no IDs or customer data'); break;
+    }
+    case 'download-issues': {
+      const rows = state.report.analysis.issues.map((i) => ({ leak: LEAK_TYPES[i.type].title, order_id: i.orderId, payment_id: i.paymentId, amount: (i.amount / 100).toFixed(2), method: i.method, time: i.time !== null ? new Date(i.time).toISOString() : '', detail: i.detail, action: LEAK_TYPES[i.type].action }));
+      download('paritas-issues.csv', toCSV(rows)); break;
+    }
+    case 'copy-reply': copy(state.found.reply, 'Reply copied'); break;
+    case 'act': toast(`Noted: "${t.dataset.label}". Paritas doesn't move money; do this in your gateway dashboard.`); break;
+    case 'simulate': newLab(); render(); break;
+    case 'reveal': {
+      const L = state.lab; if (!L || L.revealed) break;
+      L.revealed = true; state.labRuns++; state.labCaught += L.score.caught; state.labTotal += L.score.total; render(); break;
+    }
+    case 'lab-open': {
+      const d = state.lab.data;
+      state.files = { orders: { name: 'lab-orders.csv', text: d.ordersText }, payments: { name: 'lab-payments.csv', text: d.paymentsText }, deploys: { name: 'lab-deploys.csv', text: d.deploysText } };
+      if (run({ ordersText: d.ordersText, paymentsText: d.paymentsText, deploysText: d.deploysText }, 'lab')) go('check');
+      break;
+    }
+    case 'lab-download': {
+      const d = state.lab.data;
+      download('lab-orders.csv', d.ordersText); download('lab-payments.csv', d.paymentsText); download('lab-deploys.csv', d.deploysText); break;
+    }
+    case 'share-lab': {
+      const L = state.lab;
+      copy(`I hid ${plural(L.score.total, 'payment bug')} in a simulated sale day. Paritas found ${L.score.caught}/${L.score.total} with ${L.score.falseAlarms.length} false alarms, and named the deploy that caused it. Try the Blind Lab: Paritas, built on Santai.`, 'Result copied: paste it anywhere');
+      break;
+    }
+  }
+});
+
+render();
+
+return {  };
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,483 @@
+import { runCheck, labDataset, scoreLab, lookup, money, fmtTime, deployName, LEAK_TYPES, toCSV } from './engine/index.js';
+
+const $app = document.getElementById('app');
+const $strip = document.getElementById('strip');
+const VIEWS = ['home', 'check', 'trace', 'resolve', 'lab'];
+
+const state = {
+  files: { orders: null, payments: null, deploys: null },   // { name, text }
+  overrides: { orders: {}, payments: {} },
+  problems: null,
+  report: null,
+  source: '',
+  openLeak: null,
+  query: '',
+  found: null,
+  lab: null,             // { data, report, score, revealed }
+  labRuns: 0, labCaught: 0, labTotal: 0
+};
+
+// ---------- helpers ----------
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cur = () => state.report?.analysis.currency ?? 'INR';
+const m = (minor) => money(minor, cur());
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+function download(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg); }
+  catch { toast('Copy failed: select the text and copy it manually.'); }
+}
+const view = () => { const v = location.hash.slice(1); return VIEWS.includes(v) ? v : 'home'; };
+const go = (v) => { if (location.hash !== '#' + v) location.hash = v; else render(); };
+
+// ---------- running a check ----------
+function run(texts, source) {
+  const res = runCheck({ ...texts, overrides: state.overrides });
+  if (!res.ok) { state.problems = res; render(); return false; }
+  state.problems = null;
+  state.report = res.report;
+  state.source = source;
+  state.openLeak = null; state.found = null; state.query = '';
+  return true;
+}
+function runUploaded() {
+  const { orders, payments, deploys } = state.files;
+  if (!orders || !payments) { toast('Add both the orders and the payments file.'); return; }
+  if (run({ ordersText: orders.text, paymentsText: payments.text, deploysText: deploys?.text ?? '' }, 'upload')) go('check');
+}
+const SAMPLE = [20261205, { faults: ['webhook_outage', 'missing_idempotency', 'float_bug', 'late_upi'] }];
+function loadSample() {
+  const d = labDataset(...SAMPLE);
+  state.files = {
+    orders: { name: 'sample-orders.csv', text: d.ordersText },
+    payments: { name: 'sample-payments.csv', text: d.paymentsText },
+    deploys: { name: 'sample-deploys.csv', text: d.deploysText }
+  };
+  if (run({ ordersText: d.ordersText, paymentsText: d.paymentsText, deploysText: d.deploysText }, 'sample')) go('check');
+}
+
+// ---------- strip ----------
+function strip(v) {
+  if (!state.report || !['check', 'trace', 'resolve'].includes(v)) { $strip.innerHTML = ''; return; }
+  const r = state.report;
+  const f = state.files;
+  $strip.innerHTML = `<div class="strip"><div class="wrap strip-inner">
+    <span class="chip chip-ok">● Files never leave your browser</span>
+    <span class="chip mono">${esc(f.orders?.name ?? 'orders.csv')} · ${r.orders.length} rows</span>
+    <span class="chip mono">${esc(f.payments?.name ?? 'payments.csv')} · ${r.payments.length} rows</span>
+    ${r.deploys.length ? `<span class="chip mono">${esc(f.deploys?.name ?? 'deploys.csv')} · ${plural(r.deploys.length, 'deploy')}</span>` : ''}
+    <span class="chip">Checked in ${(Math.max(r.elapsedMs, 1) / 1000).toFixed(2)} s</span>
+  </div></div>`;
+}
+
+// ---------- views ----------
+function viewHome() {
+  const f = state.files;
+  const drop = (key, title, hint, optional) => `
+    <label class="drop ${f[key] ? 'ok' : ''} ${optional ? 'optional' : ''}">
+      <strong>${title}${optional ? ' <span class="muted" style="font-weight:500">(optional)</span>' : ''}</strong>
+      <span class="muted" style="font-size:13px">${hint}</span>
+      ${f[key] ? `<span class="file-ok">✓ ${esc(f[key].name)}</span>` : ''}
+      <input type="file" accept=".csv,text/csv" data-file="${key}">
+    </label>`;
+  return `<div class="row" style="gap:32px;align-items:stretch">
+    <section class="hero">
+      <span class="kicker">SENTRY FOR MONEY</span>
+      <h1>Find the money your checkout lost silently, and the bug that lost it.</h1>
+      <p>Dashboards only show errors. A dropped webhook or a retried charge throws no error, so customers get charged with no order, or charged twice. Paritas finds every one, traces it to the deploy or bug that caused it, and tells support what to say.</p>
+      <div class="actions">
+        <button class="btn btn-primary btn-lg" data-action="sample">See it on a sample sale day</button>
+        <a class="btn btn-outline btn-lg" href="#lab">Try the Blind Lab</a>
+      </div>
+      <div class="steps">
+        <div class="step"><b>1 · DETECT</b><span>Every leak, in ₹ or $</span><small>Charged with no order, double charges, stuck refunds, UPI stuck pending.</small></div>
+        <div class="step"><b>2 · TRACE</b><span>The bug behind it</span><small>Matched to the deploy that caused it, with evidence and the code fix.</small></div>
+        <div class="step"><b>3 · RESOLVE</b><span>What to tell the customer</span><small>Search a payment, get the verdict and a ready reply.</small></div>
+      </div>
+    </section>
+    <section class="card upload" aria-label="Upload files">
+      <h2 style="font-size:20px">Check your data</h2>
+      ${drop('orders', 'Orders file (CSV)', 'Exported from your own database: order_id, amount, status, created_at…')}
+      ${drop('payments', 'Payments file (CSV)', 'Razorpay, Stripe, PayU, Cashfree or any gateway export')}
+      ${drop('deploys', 'Deploy times', 'Columns deployed_at, service, version. Lets Paritas name the deploy that caused a problem.', true)}
+      ${problemsBlock()}
+      <button class="btn btn-dark btn-lg" data-action="run" ${f.orders && f.payments ? '' : 'disabled'}>Run check</button>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:13px">
+        <span style="color:var(--green-ink);font-weight:600">● Your files never leave your browser</span>
+        <button class="link-btn" data-action="download-sample" style="font-size:13px">Download sample files</button>
+      </div>
+    </section>
+  </div>`;
+}
+
+function problemsBlock() {
+  const p = state.problems;
+  if (!p) return '';
+  const items = p.problems.map((x) => {
+    if (!x.field) return `<span>${esc(x.message)}</span>`;
+    const headers = x.file === 'orders' ? p.ordersHeaders : p.paymentsHeaders;
+    return `<label>${esc(x.message)} Pick it:
+      <select data-map="${x.file}" data-field="${x.field}">
+        <option value="">Choose a column…</option>
+        ${headers.map((h) => `<option value="${esc(h)}">${esc(h)}</option>`).join('')}
+      </select></label>`;
+  }).join('');
+  return `<div class="problems" role="alert">${items}</div>`;
+}
+
+function emptyState(title, text) {
+  return `<section class="card empty">
+    <h2 style="font-size:20px">${title}</h2>
+    <p class="muted" style="margin:0">${text}</p>
+    <div class="actions" style="justify-content:center">
+      <button class="btn btn-primary" data-action="sample">Load a sample sale day</button>
+      <a class="btn" href="#home">Upload my files</a>
+    </div>
+  </section>`;
+}
+
+function chart(r) {
+  const pays = r.payments.filter((p) => p.time !== null);
+  if (!pays.length || r.analysis.latest === null) return '';
+  const end = r.analysis.latest;
+  const recent = pays.map((p) => p.time).filter((t) => t > end - 24 * 3600e3);
+  const HALF = 30 * 60e3;
+  const start = Math.floor(Math.min(...recent) / HALF) * HALF;
+  const n = 24;
+  const step = Math.max(Math.ceil((end - start) / n / (15 * 60e3)) * 15 * 60e3, 15 * 60e3);
+  const bins = Array.from({ length: n }, (_, i) => ({ t: start + i * step, count: 0, deploys: [] }));
+  const idx = (t) => Math.min(n - 1, Math.floor((t - start) / step));
+  for (const i of r.analysis.issues) if (i.time !== null && i.time >= start) bins[idx(i.time)].count++;
+  for (const d of r.deploys) if (d.time >= start && d.time <= end) bins[idx(d.time)].deploys.push(d);
+  const max = Math.max(1, ...bins.map((b) => b.count));
+  const avg = bins.reduce((s, b) => s + b.count, 0) / n;
+  const r1 = r.trace.causes.find((c) => c.rule === 'R1');
+  return `<section class="card stack" style="gap:14px">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline">
+      <h2 style="font-size:17px">Issues through the day</h2>
+      <span class="muted" style="font-size:13px">Each bar = ${Math.round(step / 60e3)} minutes · <span style="color:var(--blue);font-weight:700">▼</span> = deploy</span>
+    </div>
+    <div class="table-wrap">
+      <div class="chart" role="img" aria-label="Issues over time with deploy markers">
+        ${bins.map((b) => `<div class="bar-col" title="${fmtTime(b.t)}: ${plural(b.count, 'issue')}${b.deploys.length ? ' · deploy ' + esc(b.deploys.map(deployName).join(', ')) : ''}">
+          <span class="dep mono">${b.deploys.length ? '▼ ' + esc(b.deploys[0].version || b.deploys[0].service) : ''}</span>
+          <div class="bar ${b.count >= 3 && b.count >= avg * 3 ? 'spike' : ''}" style="height:${4 + Math.round((b.count / max) * 110)}px"></div>
+        </div>`).join('')}
+      </div>
+      <div class="axis">${bins.map((b, i) => `<span class="mono">${i % 4 === 0 ? fmtTime(b.t) : ''}</span>`).join('')}</div>
+    </div>
+    ${r1 ? `<p class="callout callout-red">Spike: ${r1.count} issues between ${fmtTime(r1.windowStart)} and ${fmtTime(r1.windowEnd)}${r1.deploy ? `, starting soon after deploy <span class="mono">${esc(deployName(r1.deploy))}</span>` : ''}. <a href="#trace" style="font-weight:700">See the trace →</a></p>` : ''}
+  </section>`;
+}
+
+function viewCheck() {
+  const r = state.report;
+  if (!r) return emptyState('No data checked yet', 'Upload your orders and payments files, or load a sample sale day to see Paritas in action.');
+  const a = r.analysis;
+  const order = ['L1', 'L2', 'L6', 'L3', 'L5', 'L4'];
+  const cards = order.map((k) => a.byType[k]).sort((x, y) => (y.count > 0) - (x.count > 0) || y.amount - x.amount);
+  const open = state.openLeak && a.byType[state.openLeak];
+  const ruled = r.trace.ruledOut.filter((x) => x.clean).length;
+  return `<div class="stack">
+    ${r.warnings.length ? `<p class="callout callout-amber">${r.warnings.slice(0, 3).map(esc).join('<br>')}${r.warnings.length > 3 ? `<br>…and ${r.warnings.length - 3} more` : ''}</p>` : ''}
+    <section class="card summary">
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <span class="eyebrow">MONEY AT RISK</span>
+        <span class="big-money ${a.totalCount ? '' : 'zero'}">${m(a.totalAmount)}</span>
+        <span class="muted">${plural(a.totalCount, 'issue')} across ${plural(a.orderCount, 'order')} and ${plural(a.paymentCount, 'payment')}</span>
+      </div>
+      <div class="minis">
+        <div class="mini mini-red"><b>${a.byType.L1.count}</b><span>customers charged with no order</span></div>
+        <div class="mini mini-blue"><b>${r.trace.causes.length}</b><span>root causes found</span></div>
+        <div class="mini mini-grey"><b>${ruled}</b><span>deploys ruled out</span></div>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="#trace">See why it happened →</a>
+        <button class="btn" data-action="copy-summary">Copy safe summary</button>
+        <button class="btn" data-action="download-issues" ${a.totalCount ? '' : 'disabled'}>Download issues CSV</button>
+      </div>
+    </section>
+    <section class="leaks" aria-label="Leaks by type">
+      ${cards.map((c) => `<button class="leak ${c.count ? '' : 'clear'}" data-leak="${c.key}" aria-expanded="${state.openLeak === c.key}" ${c.count ? '' : 'disabled'}>
+        <span style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%">
+          <span class="pill ${c.count ? 'pill-' + c.severity : 'pill-good'}">${c.count ? c.severity : 'Clear'}</span>
+          <span class="mono muted" style="font-size:13px">${plural(c.count, 'issue')}</span>
+        </span>
+        <h3>${c.title}</h3>
+        <span class="amt">${m(c.amount)}</span>
+        <p>${c.meaning}</p>
+        ${c.count ? `<span class="act">Action: ${c.action} · ${state.openLeak === c.key ? 'Hide' : 'View'} rows</span>` : ''}
+      </button>`).join('')}
+    </section>
+    ${open ? issueTable(open) : ''}
+    ${chart(r)}
+  </div>`;
+}
+
+function issueTable(group) {
+  return `<section class="card stack" style="gap:12px" id="rows">
+    <h2 style="font-size:17px">${group.title}: ${plural(group.count, 'issue')}</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>ORDER</th><th>PAYMENT</th><th>AMOUNT</th><th>METHOD</th><th>TIME</th><th>WHAT WE SEE</th><th></th></tr></thead>
+      <tbody>${group.issues.slice(0, 200).map((i) => `<tr>
+        <td class="mono">${esc(i.orderId || '—')}</td><td class="mono">${esc(i.paymentId || '—')}</td>
+        <td>${m(i.amount)}</td><td>${esc((i.method || '').toUpperCase())}</td>
+        <td class="mono">${i.time !== null ? fmtTime(i.time) : '—'}</td><td>${esc(i.detail)}</td>
+        <td><button class="link-btn" data-lookup="${esc(i.paymentId || i.orderId)}">Look up</button></td></tr>`).join('')}
+      </tbody></table></div>
+    ${group.count > 200 ? `<span class="muted">Showing 200 of ${group.count}. Download the CSV for all.</span>` : ''}
+  </section>`;
+}
+
+function viewTrace() {
+  const r = state.report;
+  if (!r) return emptyState('Nothing to trace yet', 'Run a money check first. Root causes appear here, with evidence and fixes.');
+  const t = r.trace;
+  const rest = r.analysis.totalCount - t.explainedCount;
+  return `<div class="stack" style="gap:18px">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <h1 style="font-size:30px;font-weight:800">Why did this happen?</h1>
+        <span class="muted">${t.causes.length ? `${plural(t.causes.length, 'root cause')} explain ${t.explainedCount} of ${plural(r.analysis.totalCount, 'issue')} (${m(t.explainedAmount)} of ${m(r.analysis.totalAmount)}).` : 'No clear root cause found.'}</span>
+      </div>
+      <span class="badge-dark">J.A.R.V.I.S. engine · rules decide, AI explains</span>
+    </div>
+    ${t.causes.map((c) => `<article class="card cause">
+      <div class="cause-main">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <span class="rank mono">#${c.rank}</span>
+          <span class="pill conf-${c.confidence.split(' ')[0]}">Confidence: ${c.confidence}</span>
+          <span class="muted" style="font-size:13px">${plural(c.count, 'issue')} · ${m(c.amount)}</span>
+        </div>
+        <h2>${esc(c.title)}</h2>
+        <span class="eyebrow" style="font-size:12px">EVIDENCE</span>
+        <ul>${c.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>
+      </div>
+      <div class="cause-fix">
+        <span class="eyebrow" style="font-size:12px">SUGGESTED FIX</span>
+        <pre class="code">${esc(c.fix)}</pre>
+        <button class="btn" data-copy-fix="${c.rank}">Copy fix</button>
+      </div>
+    </article>`).join('')}
+    ${t.ruledOut.length || rest > 0 ? `<section class="ruled">
+      <h2 style="font-size:16px;color:var(--ink)">Ruled out</h2>
+      ${t.ruledOut.map((x) => `<span>${esc(x.reason)}</span>`).join('')}
+      ${rest > 0 ? `<span>${plural(rest, 'issue')} ha${rest === 1 ? 's' : 've'} no clear cause and look${rest === 1 ? 's' : ''} random. Check your gateway's status page for those times.</span>` : ''}
+    </section>` : ''}
+    ${!r.deploys.length ? `<p class="callout callout-blue">Tip: add your deploy times on the Home tab and Paritas can name the deploy behind each problem.</p>` : ''}
+  </div>`;
+}
+
+function viewResolve() {
+  const r = state.report;
+  if (!r) return emptyState('Load data to look up customers', 'Customer lookup searches the files from your latest money check.');
+  const f = state.found;
+  const examples = [];
+  const r1 = r.trace.causes.find((c) => c.rule === 'R1');
+  const l1 = r1 ? r1.issueKeys[0] : r.analysis.byType.L1.issues[0]?.paymentId; if (l1) examples.push(l1);
+  const l2 = r.analysis.byType.L2.issues[0]; if (l2) examples.push(l2.orderId);
+  const okOrder = r.orders.find((o) => o.status === 'paid'); if (okOrder) examples.push(okOrder.orderId);
+  return `<div class="row" style="align-items:flex-start">
+    <form class="card search-card" data-form="lookup">
+      <h1 style="font-size:24px;font-weight:800">Customer says they were charged?</h1>
+      <p class="muted" style="margin:0;font-size:14px">Search a payment ID, an order ID or an amount.</p>
+      <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">Search
+        <input class="mono" name="q" value="${esc(state.query)}" placeholder="pay_… or ORD-… or 1299" autocomplete="off">
+      </label>
+      <button class="btn btn-primary" type="submit">Find payment</button>
+      ${examples.length ? `<div class="try"><span class="muted">Try:</span>${examples.map((e) => `<button type="button" class="mono" data-lookup="${esc(e)}">${esc(e)}</button>`).join('')}</div>` : ''}
+    </form>
+    <section class="verdict-col">${f ? verdictBlock(f) : `<div class="card empty" style="padding:40px"><p class="muted" style="margin:0">The verdict and a ready reply for the customer appear here.</p></div>`}</section>
+  </div>`;
+}
+
+function verdictBlock(f) {
+  if (f.status === 'notfound') return `<div class="card"><h2 style="font-size:18px">Not found in these files</h2><p class="muted">No payment or order matches “${esc(state.query)}”. Check the ID, or the customer may have paid with a different account. Payments made after your export won't be in these files.</p></div>`;
+  if (f.status === 'choose') return `<div class="card stack" style="gap:10px"><h2 style="font-size:18px">${esc(f.note)}</h2>${f.matches.map((p) => `<button class="btn" style="justify-content:flex-start" data-lookup="${esc(p.paymentId)}"><span class="mono">${esc(p.paymentId)}</span> · ${esc(p.orderId || 'no order')} · ${p.time !== null ? fmtTime(p.time) : ''} · ${esc(p.status)}</button>`).join('')}</div>`;
+  if (f.status !== 'found') return '';
+  const tone = f.verdict.tone === 'bad' ? 'pill-bad' : f.verdict.tone === 'warn' ? 'pill-warn' : 'pill-good';
+  return `<article class="card stack" style="gap:14px">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+        <span class="pill ${tone}" style="font-size:13px;padding:5px 12px">${esc(f.verdict.label)}</span>
+        <span class="muted" style="font-size:14px">${esc(f.verdict.summary)}</span>
+      </div>
+      <div class="facts">
+        ${f.payment ? `<div class="fact"><b>PAYMENT</b><span class="mono" style="font-weight:700">${esc(f.payment.id)}</span><span>${esc(f.payment.amount)} · ${esc(f.payment.method)} · ${esc(f.payment.status)} ${esc(f.payment.time)}</span>${f.extraPayments ? `<span style="color:var(--red);font-weight:600">+${plural(f.extraPayments, 'more payment')} for this order</span>` : ''}</div>` : '<div class="fact"><b>PAYMENT</b><span>None found at the gateway</span></div>'}
+        ${f.order ? `<div class="fact"><b>ORDER</b><span class="mono" style="font-weight:700">${esc(f.order.id)}</span><span>${esc(f.order.amount)} · status: ${esc(f.order.status)} · ${esc(f.order.time)}</span></div>` : '<div class="fact"><b>ORDER</b><span>No order found in your system</span></div>'}
+      </div>
+      ${f.cause ? `<p class="callout callout-blue">Likely cause: <a href="#trace" style="font-weight:700">#${f.cause.rank} ${esc(f.cause.title)}</a></p>` : ''}
+      ${f.actions.length ? `<div class="actions">${f.actions.map((a, i) => `<button class="btn ${i === 0 ? 'btn-primary' : ''}" data-action="act" data-label="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
+    </article>
+    ${f.reply ? `<article class="card stack" style="gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <h2 style="font-size:16px">Reply to the customer</h2>
+        <button class="btn" data-action="copy-reply">Copy reply</button>
+      </div>
+      <p class="reply">${esc(f.reply)}</p>
+    </article>` : ''}`;
+}
+
+function viewLab() {
+  const L = state.lab;
+  const head = `<section class="lab-hero">
+    <div style="display:flex;flex-direction:column;gap:8px;flex:1 1 460px;min-width:0">
+      <span class="eyebrow" style="color:#a9bcff">BLIND LAB</span>
+      <h1>Hide payment bugs. Watch Paritas find them.</h1>
+      <p>We generate a full sale day and secretly inject 2–3 faults. Paritas diagnoses without seeing the answers. Then you reveal the truth.</p>
+    </div>
+    <div class="actions" style="width:auto">
+      <button class="btn btn-primary btn-lg" data-action="simulate">${L ? 'Run again' : 'Simulate a sale day'}</button>
+      <button class="btn btn-ghost-light btn-lg" data-action="reveal" ${L && !L.revealed ? '' : 'disabled'}>Lock in &amp; reveal</button>
+    </div>
+  </section>`;
+  if (!L) return `<div class="stack" style="gap:18px">${head}
+    <section class="card empty"><h2 style="font-size:20px">No sale day yet</h2><p class="muted" style="margin:0">Press “Simulate a sale day” to generate 400 orders with hidden faults.</p></section></div>`;
+  const c = L.report.trace.causes;
+  const rows = c.map((cause) => {
+    const row = L.score.rows.find((x) => x.found === cause);
+    const truth = L.revealed ? (row ? row.label : 'Not injected: false alarm') : 'Hidden until you reveal';
+    const res = L.revealed ? (row && row.match ? '<span class="pill pill-match">✓ MATCH</span>' : '<span class="pill pill-bad">✗ FALSE ALARM</span>') : '<span class="pill pill-locked">Locked</span>';
+    return `<tr><td style="font-weight:600">${esc(cause.title)}</td><td>${cause.confidence}</td><td>${esc(truth)}</td><td>${res}</td></tr>`;
+  });
+  const missed = L.revealed ? L.score.rows.filter((x) => !x.match).map((x) => `<tr><td class="muted">Not found</td><td>—</td><td>${esc(x.label)}</td><td><span class="pill pill-bad">✗ MISS</span></td></tr>`) : [];
+  const decoys = L.report.trace.ruledOut.filter((x) => x.clean).map((x) => deployName(x.deploy));
+  return `<div class="stack" style="gap:18px">${head}
+    <div class="row" style="gap:18px;align-items:flex-start">
+      <section class="card stack" style="flex:3 1 640px;min-width:0;gap:12px">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px">
+          <h2 style="font-size:17px">Paritas's diagnosis</h2>
+          <span class="muted" style="font-size:13px">${L.report.orders.length} orders · ${L.report.payments.length} payments · ${plural(L.report.deploys.length, 'deploy')} · ${plural(L.data.lab.truth.length, 'hidden fault')}</span>
+        </div>
+        <div class="table-wrap"><table style="min-width:560px">
+          <thead><tr><th>PARITAS SAID</th><th>CONFIDENCE</th><th>HIDDEN TRUTH</th><th>RESULT</th></tr></thead>
+          <tbody>${rows.join('')}${missed.join('')}</tbody>
+        </table></div>
+        <div class="actions">
+          <button class="btn" data-action="lab-open">Open this day in Money check</button>
+          <button class="btn" data-action="lab-download">Download this data</button>
+        </div>
+      </section>
+      <aside class="card stack" style="flex:1 1 260px;min-width:0;gap:10px">
+        <span class="eyebrow">SCOREBOARD</span>
+        <span class="score">${L.revealed ? `${L.score.caught}/${L.score.total}` : `?/${L.score.total}`}</span>
+        <span style="font-size:14px;color:var(--ink2)">${L.revealed ? `${L.score.caught === L.score.total && !L.score.falseAlarms.length ? 'Caught every hidden fault · 0 false alarms' : `${L.score.caught} caught · ${L.score.falseAlarms.length} false alarm${L.score.falseAlarms.length === 1 ? '' : 's'}`}` : 'Lock in to see how Paritas did.'}</span>
+        <span class="muted" style="font-size:13px">Session: ${state.labCaught}/${state.labTotal} faults caught in ${plural(state.labRuns, 'run')}.</span>
+        ${L.revealed && decoys.length ? `<span class="muted" style="font-size:13px">Decoy deploy${decoys.length > 1 ? 's' : ''} correctly ruled out: <span class="mono">${esc(decoys.join(', '))}</span></span>` : ''}
+        <button class="btn" data-action="share-lab" ${L.revealed ? '' : 'disabled'}>Share my result</button>
+      </aside>
+    </div>
+  </div>`;
+}
+
+// ---------- render ----------
+function render() {
+  const v = view();
+  document.querySelectorAll('.tabs a').forEach((a) => { if (a.dataset.tab === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  strip(v);
+  $app.innerHTML = { home: viewHome, check: viewCheck, trace: viewTrace, resolve: viewResolve, lab: viewLab }[v]();
+}
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+
+// ---------- events ----------
+$app.addEventListener('change', async (e) => {
+  const input = e.target.closest('[data-file]');
+  if (input && input.files[0]) {
+    const file = input.files[0];
+    if (file.size > 50 * 1024 * 1024) { toast('That file is over 50 MB. Export a shorter date range.'); return; }
+    state.files[input.dataset.file] = { name: file.name, text: await file.text() };
+    state.problems = null; state.overrides = { orders: {}, payments: {} };
+    render();
+    return;
+  }
+  const sel = e.target.closest('[data-map]');
+  if (sel && sel.value) {
+    state.overrides[sel.dataset.map][sel.dataset.field] = sel.value;
+    runUploaded();
+  }
+});
+
+$app.addEventListener('submit', (e) => {
+  const form = e.target.closest('[data-form=lookup]');
+  if (!form) return;
+  e.preventDefault();
+  doLookup(new FormData(form).get('q'));
+});
+
+function doLookup(q) {
+  state.query = String(q ?? '').trim();
+  const r = state.report;
+  state.found = lookup({ orders: r.orders, payments: r.payments, analysis: r.analysis, causes: r.trace.causes }, state.query);
+  if (view() !== 'resolve') go('resolve'); else render();
+}
+
+function newLab() {
+  const seed = Math.floor(Math.random() * 1e9);
+  const data = labDataset(seed);
+  const res = runCheck({ ordersText: data.ordersText, paymentsText: data.paymentsText, deploysText: data.deploysText });
+  state.lab = { data, report: res.report, score: scoreLab(data.lab.truth, res.report.trace.causes), revealed: false };
+}
+
+$app.addEventListener('click', (e) => {
+  const t = e.target.closest('button, [data-action]');
+  if (!t) return;
+  const a = t.dataset.action;
+  if (t.dataset.leak) { state.openLeak = state.openLeak === t.dataset.leak ? null : t.dataset.leak; render(); if (state.openLeak) document.getElementById('rows')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (t.dataset.lookup) { doLookup(t.dataset.lookup); return; }
+  if (t.dataset.copyFix) { const c = state.report.trace.causes.find((x) => String(x.rank) === t.dataset.copyFix); copy(c.fix, 'Fix copied'); return; }
+  switch (a) {
+    case 'sample': loadSample(); break;
+    case 'run': runUploaded(); break;
+    case 'download-sample': {
+      const d = labDataset(...SAMPLE);
+      download('sample-orders.csv', d.ordersText); download('sample-payments.csv', d.paymentsText); download('sample-deploys.csv', d.deploysText);
+      toast('3 sample files downloaded'); break;
+    }
+    case 'copy-summary': {
+      const r = state.report, an = r.analysis;
+      const lines = [`Paritas check: ${m(an.totalAmount)} at risk across ${plural(an.totalCount, 'issue')} (${an.orderCount} orders, ${an.paymentCount} payments).`];
+      for (const k of ['L1', 'L2', 'L6', 'L3', 'L5', 'L4']) if (an.byType[k].count) lines.push(`• ${an.byType[k].title}: ${an.byType[k].count} (${m(an.byType[k].amount)})`);
+      if (r.trace.causes.length) { lines.push('Root causes:'); r.trace.causes.forEach((c) => lines.push(`${c.rank}. ${c.title} (confidence: ${c.confidence})`)); }
+      lines.push('Checked with Paritas');
+      copy(lines.join('\n'), 'Summary copied: no IDs or customer data'); break;
+    }
+    case 'download-issues': {
+      const rows = state.report.analysis.issues.map((i) => ({ leak: LEAK_TYPES[i.type].title, order_id: i.orderId, payment_id: i.paymentId, amount: (i.amount / 100).toFixed(2), method: i.method, time: i.time !== null ? new Date(i.time).toISOString() : '', detail: i.detail, action: LEAK_TYPES[i.type].action }));
+      download('paritas-issues.csv', toCSV(rows)); break;
+    }
+    case 'copy-reply': copy(state.found.reply, 'Reply copied'); break;
+    case 'act': toast(`Noted: "${t.dataset.label}". Paritas doesn't move money; do this in your gateway dashboard.`); break;
+    case 'simulate': newLab(); render(); break;
+    case 'reveal': {
+      const L = state.lab; if (!L || L.revealed) break;
+      L.revealed = true; state.labRuns++; state.labCaught += L.score.caught; state.labTotal += L.score.total; render(); break;
+    }
+    case 'lab-open': {
+      const d = state.lab.data;
+      state.files = { orders: { name: 'lab-orders.csv', text: d.ordersText }, payments: { name: 'lab-payments.csv', text: d.paymentsText }, deploys: { name: 'lab-deploys.csv', text: d.deploysText } };
+      if (run({ ordersText: d.ordersText, paymentsText: d.paymentsText, deploysText: d.deploysText }, 'lab')) go('check');
+      break;
+    }
+    case 'lab-download': {
+      const d = state.lab.data;
+      download('lab-orders.csv', d.ordersText); download('lab-payments.csv', d.paymentsText); download('lab-deploys.csv', d.deploysText); break;
+    }
+    case 'share-lab': {
+      const L = state.lab;
+      copy(`I hid ${plural(L.score.total, 'payment bug')} in a simulated sale day. Paritas found ${L.score.caught}/${L.score.total} with ${L.score.falseAlarms.length} false alarms, and named the deploy that caused it. Try the Blind Lab: Paritas, built on Santai.`, 'Result copied: paste it anywhere');
+      break;
+    }
+  }
+});
+
+render();

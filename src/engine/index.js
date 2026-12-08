@@ -43,8 +43,8 @@ export function runCheck({ ordersText, paymentsText, deploysText = '', overrides
   };
 }
 
-export function labDataset(seed) {
-  const lab = generateSaleDay(seed);
+export function labDataset(seed, opts) {
+  const lab = generateSaleDay(seed, opts);
   return {
     lab,
     ordersText: toCSV(lab.ordersCsv),
