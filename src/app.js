@@ -45,7 +45,10 @@ async function copy(text, msg) {
   try { await navigator.clipboard.writeText(text); toast(msg); }
   catch { toast('Copy failed: select the text and copy it manually.'); }
 }
-const view = () => { const v = location.hash.slice(1); return VIEWS.includes(v) ? v : 'home'; };
+const view = () => { const v = location.hash.slice(1).split('/')[0]; return VIEWS.includes(v) ? v : 'home'; };
+// Challenge links: #lab/<seed> opens the exact same blind sale day for anyone.
+const hashSeed = () => { const m = location.hash.match(/^#lab\/(\d{1,9})$/); return m ? Number(m[1]) : null; };
+const appUrl = () => (/^https?:$/.test(location.protocol) ? location.origin + location.pathname : '');
 const go = (v) => { if (location.hash !== '#' + v) location.hash = v; else render(); };
 
 // ---------- running a check ----------
@@ -630,10 +633,11 @@ function viewLab() {
   });
   const missed = L.revealed ? L.score.rows.filter((x) => !x.match).map((x) => `<tr><td class="muted">Not found</td><td>—</td><td>${esc(x.label)}</td><td><span class="pill pill-bad">✗ MISS</span></td></tr>`) : [];
   const decoys = L.report.trace.ruledOut.filter((x) => x.clean).map((x) => deployName(x.deploy));
+  const challenge = L.challenge ? `<p class="callout callout-blue" style="margin:0">You opened challenge day <span class="mono">#${L.data.lab.seed}</span>: the same hidden bugs the sender saw. Look at the diagnosis, then lock in and reveal.</p>` : '';
   const t = L.data.lab.truth.find((x) => x.fault === 'webhook_outage');
   const near = t && t.hard ? L.report.deploys.find((d) => d.time > t.deploy.time && d.service !== 'checkout-api' && L.report.trace.causes.some((c) => c.suspects?.some((s) => s.deploy === d))) : null;
   const hardNote = near ? `Hard day: <span class="mono">${esc(deployName(near))}</span> shipped after the culprit, right before the spike. “Blame the latest deploy” would have been wrong. The evidence score was not.` : '';
-  return `<div class="stack" style="gap:18px">${head}
+  return `<div class="stack" style="gap:18px">${head}${challenge}
     <div class="row" style="gap:18px;align-items:flex-start">
       <section class="card stack" style="flex:3 1 640px;min-width:0;gap:12px">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px">
@@ -662,7 +666,7 @@ function viewLab() {
         </div>
         ${L.revealed && hardNote ? `<span style="font-size:13px;color:var(--ink2)">${hardNote}</span>` : ''}
         ${L.revealed && decoys.length ? `<span class="muted" style="font-size:13px">Decoy deploy${decoys.length > 1 ? 's' : ''} correctly ruled out: <span class="mono">${esc(decoys.join(', '))}</span></span>` : ''}
-        <button class="btn" data-action="share-lab" ${L.revealed ? '' : 'disabled'}>Share my result</button>
+        <button class="btn" data-action="share-lab" ${L.revealed ? '' : 'disabled'}>Share as a challenge</button>
       </aside>
     </div>
     ${benchBlock()}
@@ -859,6 +863,8 @@ function render() {
   const v = view();
   document.querySelectorAll('.tabs a').forEach((a) => { if (a.dataset.tab === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   strip(v);
+  const seed = v === 'lab' ? hashSeed() : null;
+  if (seed !== null && (!state.lab || state.lab.data.lab.seed !== seed)) { newLab(seed); state.lab.challenge = true; }
   $app.innerHTML = { home: viewHome, check: viewCheck, live: viewLive, trace: viewTrace, resolve: viewResolve, lab: viewLab }[v]();
   if (v === 'live') liveStart(); else liveStop();
 }
@@ -898,8 +904,8 @@ function doLookup(q) {
   if (view() !== 'resolve') go('resolve'); else render();
 }
 
-function newLab() {
-  const seed = Math.floor(Math.random() * 1e9);
+function newLab(fixedSeed = null) {
+  const seed = fixedSeed ?? Math.floor(Math.random() * 1e9);
   const data = labDataset(seed);
   const res = runCheck({ ordersText: data.ordersText, paymentsText: data.paymentsText, deploysText: data.deploysText });
   // Commit (sign) the diagnosis before anyone sees the truth.
@@ -947,7 +953,7 @@ $app.addEventListener('click', (e) => {
     }
     case 'copy-reply': copy(state.found.reply, 'Reply copied'); break;
     case 'act': toast(`Noted: "${t.dataset.label}". Paritas doesn't move money; do this in your gateway dashboard.`); break;
-    case 'simulate': newLab(); render(); break;
+    case 'simulate': newLab(); if (hashSeed() !== null) { history.replaceState(null, '', '#lab'); } render(); break;
     case 'reveal': {
       const L = state.lab; if (!L || L.revealed) break;
       L.revealed = true; L.verified = verifyCommit(L.commit); state.labRuns++; state.labCaught += L.score.caught; state.labTotal += L.score.total; render(); break;
@@ -964,7 +970,9 @@ $app.addEventListener('click', (e) => {
     }
     case 'share-lab': {
       const L = state.lab;
-      copy(`I hid ${plural(L.score.total, 'payment bug')} in a simulated sale day. Paritas found ${L.score.caught}/${L.score.total} with ${L.score.falseAlarms.length} false alarms, and named the deploy that caused it. Try the Blind Lab: Paritas, built on Santai.`, 'Result copied: paste it anywhere');
+      const seed = L.data.lab.seed;
+      const url = appUrl() ? `${appUrl()}#lab/${seed}` : '';
+      copy(`Blind sale day #${seed}: ${plural(L.score.total, 'hidden payment bug')} among 400 orders and decoy deploys. Paritas found ${L.score.caught}/${L.score.total} with ${L.score.falseAlarms.length} false alarms${L.data.lab.truth.some((x) => x.fault === 'webhook_outage') ? ', named the deploy behind the outage,' : ''} and signed its answer before the reveal. Can you find them first?${url ? ' ' + url : ''} #SantaiHackWeek`, url ? 'Challenge link copied: anyone who opens it gets the same day' : 'Result copied');
       break;
     }
   }
