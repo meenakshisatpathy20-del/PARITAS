@@ -1,0 +1,13 @@
+{
+  "name": "paritas",
+  "version": "0.1.0",
+  "description": "Payment integrity for engineering teams: find silent payment leaks and the bug that caused them.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build-single-file.mjs",
+    "start": "python3 -m http.server 8080"
+  },
+  "license": "MIT"
+}
