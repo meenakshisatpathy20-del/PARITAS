@@ -47,7 +47,7 @@ main{padding-top:28px;padding-bottom:56px;outline:none}
 .row{display:flex;flex-wrap:wrap;gap:24px}
 .muted{color:var(--muted)}
 .eyebrow{font-size:13px;font-weight:700;letter-spacing:1.4px;color:var(--muted)}
-.pill{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
+.pill{display:inline-block;white-space:nowrap;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
 .pill-High,.pill-bad{background:var(--red-bg);color:var(--red-ink)}
 .pill-Medium,.pill-Low,.pill-warn{background:var(--amber-bg);color:var(--amber-ink)}
 .pill-good,.pill-match{background:var(--green-bg);color:var(--green-ink)}
@@ -232,6 +232,28 @@ tr.win td{background:#fff5f7}
 .signed{border:1px dashed var(--line2);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:4px;font-size:14px}
 .signed .mono{font-size:12.5px;color:var(--navy);word-break:break-all}
 /* Benchmark bars */
-.bar{height:6px;border-radius:999px;background:var(--line);margin-top:6px;overflow:hidden;max-width:220px}
-.bar span{display:block;height:100%;background:var(--red)}
-.bar-grey span{background:var(--muted)}
+.bbar{height:6px;border-radius:999px;background:var(--line);margin-top:6px;overflow:hidden;max-width:220px}
+.bbar span{display:block;height:100%;background:var(--blue)}
+.bbar-grey span{background:var(--muted)}
+/* On-call drill */
+.drill-tally{color:#cbd7ff;font-size:13px;text-align:center}
+.alert-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:16px}
+.guess{display:flex;flex-direction:column;gap:8px}
+.guess-opt{display:flex;gap:12px;align-items:center;border:1px solid var(--line2);border-radius:12px;padding:12px 14px;cursor:pointer;font-size:15px;background:#fff}
+.guess-opt:hover{border-color:var(--blue)}
+.guess-opt:has(input:checked){border:2px solid var(--blue);background:var(--soft)}
+.guess-opt input{width:18px;height:18px;accent-color:var(--blue)}
+.guess-opt .mono{color:var(--muted);min-width:44px}
+.guess .btn{margin-top:6px}
+.drill-result.won{border:2px solid #10b981}
+.drill-result.lost{border:2px solid var(--red)}
+.vs{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.vs>div{background:#f7f9ff;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.vs small{font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--muted)}
+.vs b{font-size:16px}
+.share-row{display:flex;flex-wrap:wrap;gap:10px}
+.sealed{margin:0;padding:14px;border-radius:12px;background:#f1f5f9;color:var(--ink2);font-size:14px}
+.tally{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tally>div{background:#f7f9ff;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:2px}
+.tally small{font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--muted)}
+.tally b{font-size:28px;font-weight:800;color:var(--navy)}

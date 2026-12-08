@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paritas: payment integrity for engineering teams</title>
 <meta name="description" content="Find the money your checkout lost silently, and the bug that lost it.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Paritas: checkout broke after a deploy. Which one did it?">
+<meta property="og:description" content="Sentry for money. Finds silent payment leaks, names the deploy behind them with the J.A.R.V.I.S. evidence engine, and verifies the recovery. Take the on-call drill: can you beat the engine?">
+<meta property="og:image" content="https://margin-employer-herald-proven.artifacts.sant.ai/assets/og.png">
+<meta property="og:url" content="https://margin-employer-herald-proven.artifacts.sant.ai/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Paritas: checkout broke after a deploy. Which one did it?">
+<meta name="twitter:description" content="Take the on-call drill. Can you beat the J.A.R.V.I.S. engine?">
+<meta name="twitter:image" content="https://margin-employer-herald-proven.artifacts.sant.ai/assets/og.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231652f0'/%3E%3Crect x='8' y='11' width='16' height='3' rx='1.5' fill='white'/%3E%3Crect x='8' y='18' width='16' height='3' rx='1.5' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -57,7 +67,7 @@ main{padding-top:28px;padding-bottom:56px;outline:none}
 .row{display:flex;flex-wrap:wrap;gap:24px}
 .muted{color:var(--muted)}
 .eyebrow{font-size:13px;font-weight:700;letter-spacing:1.4px;color:var(--muted)}
-.pill{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
+.pill{display:inline-block;white-space:nowrap;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
 .pill-High,.pill-bad{background:var(--red-bg);color:var(--red-ink)}
 .pill-Medium,.pill-Low,.pill-warn{background:var(--amber-bg);color:var(--amber-ink)}
 .pill-good,.pill-match{background:var(--green-bg);color:var(--green-ink)}
@@ -242,9 +252,31 @@ tr.win td{background:#fff5f7}
 .signed{border:1px dashed var(--line2);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:4px;font-size:14px}
 .signed .mono{font-size:12.5px;color:var(--navy);word-break:break-all}
 /* Benchmark bars */
-.bar{height:6px;border-radius:999px;background:var(--line);margin-top:6px;overflow:hidden;max-width:220px}
-.bar span{display:block;height:100%;background:var(--red)}
-.bar-grey span{background:var(--muted)}
+.bbar{height:6px;border-radius:999px;background:var(--line);margin-top:6px;overflow:hidden;max-width:220px}
+.bbar span{display:block;height:100%;background:var(--blue)}
+.bbar-grey span{background:var(--muted)}
+/* On-call drill */
+.drill-tally{color:#cbd7ff;font-size:13px;text-align:center}
+.alert-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:16px}
+.guess{display:flex;flex-direction:column;gap:8px}
+.guess-opt{display:flex;gap:12px;align-items:center;border:1px solid var(--line2);border-radius:12px;padding:12px 14px;cursor:pointer;font-size:15px;background:#fff}
+.guess-opt:hover{border-color:var(--blue)}
+.guess-opt:has(input:checked){border:2px solid var(--blue);background:var(--soft)}
+.guess-opt input{width:18px;height:18px;accent-color:var(--blue)}
+.guess-opt .mono{color:var(--muted);min-width:44px}
+.guess .btn{margin-top:6px}
+.drill-result.won{border:2px solid #10b981}
+.drill-result.lost{border:2px solid var(--red)}
+.vs{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.vs>div{background:#f7f9ff;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.vs small{font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--muted)}
+.vs b{font-size:16px}
+.share-row{display:flex;flex-wrap:wrap;gap:10px}
+.sealed{margin:0;padding:14px;border-radius:12px;background:#f1f5f9;color:var(--ink2);font-size:14px}
+.tally{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tally>div{background:#f7f9ff;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:2px}
+.tally small{font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--muted)}
+.tally b{font-size:28px;font-weight:800;color:var(--navy)}
 
 </style>
 </head>
@@ -261,9 +293,9 @@ tr.win td{background:#fff5f7}
       <a href="#live" data-tab="live">Live <i class="live-dot"></i></a>
       <a href="#trace" data-tab="trace">Root cause</a>
       <a href="#resolve" data-tab="resolve">Customer lookup</a>
-      <a href="#lab" data-tab="lab">Blind Lab</a>
+      <a href="#lab" data-tab="lab">On-call drill</a>
     </nav>
-    <a class="btn btn-primary header-cta" href="#lab">Try the Blind Lab</a>
+    <a class="btn btn-primary header-cta" href="#lab">Beat the engine</a>
   </div>
 </header>
 <div id="strip"></div>
@@ -1014,7 +1046,9 @@ function generateSaleDay(seed = Date.now() % 1e9, opts = {}) {
   const nOrders = opts.orders ?? 400;
 
   const faultCount = opts.faultCount ?? between(2, 3);
-  const faults = opts.faults ?? shuffle(Object.keys(FAULTS)).slice(0, faultCount);
+  let faults = opts.faults ?? shuffle(Object.keys(FAULTS)).slice(0, faultCount);
+  // On-call drill: every day has a checkout outage behind one of the deploys.
+  if (opts.withOutage && !faults.includes('webhook_outage')) faults = ['webhook_outage', ...faults.slice(0, faults.length - 1)];
   const has = (f) => faults.includes(f);
 
   // Deploys: a culprit (only if the outage fault is in play) plus decoys far from it.
@@ -1685,7 +1719,8 @@ const state = {
   live: { mode: null, summary: null, store: null, sim: null, poll: null },  // mode: 'server' | 'browser'
   recoveryOpen: null,    // rank of the cause whose recovery plan is open
   fingerprint: '',       // sha256 of the data behind the current report
-  bench: null
+  bench: null,
+  drill: { you: 0, engine: 0, rounds: 0 }
 };
 
 // ---------- helpers ----------
@@ -1850,12 +1885,12 @@ function viewHome() {
       <p>Dashboards only show errors. A dropped webhook or a retried charge throws no error, so customers get charged with no order, or charged twice. Paritas finds every one, traces it to the deploy or bug that caused it, and tells support what to say.</p>
       <div class="actions">
         <button class="btn btn-primary btn-lg" data-action="sample">See it on a sample sale day</button>
-        <a class="btn btn-outline btn-lg" href="#lab">Try the Blind Lab</a>
+        <a class="btn btn-outline btn-lg" href="#lab">Beat the engine: on-call drill</a>
       </div>
       <div class="steps">
         <div class="step"><b>1 · DETECT</b><span>Every leak, in ₹ or $</span><small>Charged with no order, double charges, stuck refunds, UPI stuck pending.</small></div>
         <div class="step"><b>2 · TRACE</b><span>The bug behind it</span><small>Matched to the deploy that caused it, with evidence and the code fix.</small></div>
-        <div class="step"><b>3 · RESOLVE</b><span>What to tell the customer</span><small>Search a payment, get the verdict and a ready reply.</small></div>
+        <div class="step"><b>3 · RECOVER</b><span>Fix it and prove it</span><small>Approve refunds by name, reply to customers, and Paritas verifies they are fixed.</small></div>
       </div>
     </section>
     <section class="card upload" aria-label="Upload files">
@@ -1890,7 +1925,7 @@ function engineSection() {
         <h2 style="font-size:26px;font-weight:800">How the J.A.R.V.I.S. engine decides</h2>
         <p class="muted" style="margin:0">Paritas runs on the J.A.R.V.I.S. root-cause method: a blind lab, evidence for every claim and confidence in words. Here it is rebuilt for money.</p>
       </div>
-      <a class="btn" href="#lab">Test it yourself in the Blind Lab →</a>
+      <a class="btn" href="#lab">Think you can beat it? Take the drill →</a>
     </div>
     <ol class="engine-steps">
       ${steps.map(([t, d], i) => `<li><span class="engine-num mono">${i + 1}</span><b>${t}</b><small>${d}</small></li>`).join('')}
@@ -1981,15 +2016,15 @@ function emptyState(title, text) {
   </section>`;
 }
 
-function chart(r) {
+function chart(r, { hint = true } = {}) {
   const pays = r.payments.filter((p) => p.time !== null);
   if (!pays.length || r.analysis.latest === null) return '';
   const end = r.analysis.latest;
   const recent = pays.map((p) => p.time).filter((t) => t > end - 24 * 3600e3);
   const HALF = 30 * 60e3;
   const start = Math.floor(Math.min(...recent) / HALF) * HALF;
-  const n = 24;
-  const step = Math.max(Math.ceil((end - start) / n / (15 * 60e3)) * 15 * 60e3, 15 * 60e3);
+  const step = Math.max(Math.ceil((end - start) / 24 / (15 * 60e3)) * 15 * 60e3, 15 * 60e3);
+  const n = Math.max(1, Math.min(24, Math.ceil((end - start + 1) / step)));
   const bins = Array.from({ length: n }, (_, i) => ({ t: start + i * step, count: 0, deploys: [] }));
   const idx = (t) => Math.min(n - 1, Math.floor((t - start) / step));
   for (const i of r.analysis.issues) if (i.time !== null && i.time >= start) bins[idx(i.time)].count++;
@@ -2005,13 +2040,13 @@ function chart(r) {
     <div class="table-wrap">
       <div class="chart" role="img" aria-label="Issues over time with deploy markers">
         ${bins.map((b) => `<div class="bar-col" title="${fmtTime(b.t)}: ${plural(b.count, 'issue')}${b.deploys.length ? ' · deploy ' + esc(b.deploys.map(deployName).join(', ')) : ''}">
-          <span class="dep mono">${b.deploys.length ? '▼ ' + esc(b.deploys[0].version || b.deploys[0].service) : ''}</span>
+          <span class="dep mono">${b.deploys.length ? '▼ ' + esc(b.deploys[0].version || b.deploys[0].service) + (b.deploys.length > 1 ? ' +' + (b.deploys.length - 1) : '') : ''}</span>
           <div class="bar ${b.count >= 3 && b.count >= avg * 3 ? 'spike' : ''}" style="height:${4 + Math.round((b.count / max) * 110)}px"></div>
         </div>`).join('')}
       </div>
       <div class="axis">${bins.map((b, i) => `<span class="mono">${i % 4 === 0 ? fmtTime(b.t) : ''}</span>`).join('')}</div>
     </div>
-    ${r1 ? `<p class="callout callout-red">Spike: ${r1.count} issues between ${fmtTime(r1.windowStart)} and ${fmtTime(r1.windowEnd)}${r1.deploy ? `, starting soon after deploy <span class="mono">${esc(deployName(r1.deploy))}</span>` : ''}. <a href="#trace" style="font-weight:700">See the trace →</a></p>` : ''}
+    ${r1 && hint ? `<p class="callout callout-red">Spike: ${r1.count} issues between ${fmtTime(r1.windowStart)} and ${fmtTime(r1.windowEnd)}${r1.deploy ? `, starting soon after deploy <span class="mono">${esc(deployName(r1.deploy))}</span>` : ''}. <a href="#trace" style="font-weight:700">See the trace →</a></p>` : ''}
   </section>`;
 }
 
@@ -2130,7 +2165,7 @@ function recoveryBlock(r, c) {
 function auditBlock() {
   const a = loadAudit();
   if (!a.length) return '';
-  const label = { approved: '<span class="pill pill-warn">Waiting for new data</span>', recovered: '<span class="pill pill-good">✓ Recovered</span>', escalated: '<span class="pill pill-bad">⚠ Escalate</span>', undone: '<span class="pill pill-locked">Undone</span>' };
+  const label = { approved: '<span class="pill pill-warn">Waiting for new data</span>', recovered: '<span class="pill pill-good">✓ Recovered</span>', escalated: '<span class="pill pill-bad">⚠ Escalate</span>', undone: '<span class="pill pill-locked">Undone</span>', done: '<span class="pill pill-locked">Logged</span>' };
   return `<section class="card stack" style="gap:10px">
     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><h2 style="font-size:17px">Recovery audit log</h2><button class="link-btn" data-action="clear-audit" style="font-size:13px">Clear log</button></div>
     <div class="table-wrap"><table style="min-width:680px"><thead><tr><th>WHEN</th><th>APPROVED BY</th><th>ACTION</th><th>AMOUNT</th><th>STATUS</th></tr></thead>
@@ -2262,7 +2297,8 @@ function verdictBlock(f) {
         ${f.order ? `<div class="fact"><b>ORDER</b><span class="mono" style="font-weight:700">${esc(f.order.id)}</span><span>${esc(f.order.amount)} · status: ${esc(f.order.status)} · ${esc(f.order.time)}</span></div>` : '<div class="fact"><b>ORDER</b><span>No order found in your system</span></div>'}
       </div>
       ${f.cause ? `<p class="callout callout-blue">Likely cause: <a href="#trace" style="font-weight:700">#${f.cause.rank} ${esc(f.cause.title)}</a></p>` : ''}
-      ${f.actions.length ? `<div class="actions">${f.actions.map((a, i) => `<button class="btn ${i === 0 ? 'btn-primary' : ''}" data-action="act" data-label="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
+      ${f.actions.length && state.actPending ? `<form class="approve" data-form="act"><span style="flex:1 1 100%;font-size:14px"><b>${esc(state.actPending)}</b>: Paritas logs your approval and checks it is fixed in the next data. Do the action in your gateway or admin panel.</span><input name="by" placeholder="Your name" aria-label="Your name" required maxlength="60"><button class="btn btn-primary">Approve &amp; log</button><button type="button" class="link-btn" data-action="act-cancel">Cancel</button></form>`
+        : f.actions.length ? `<div class="actions">${f.actions.map((a, i) => `<button class="btn ${i === 0 ? 'btn-primary' : ''}" data-action="act" data-label="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
     </article>
     ${f.reply ? `<article class="card stack" style="gap:12px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
@@ -2275,62 +2311,96 @@ function verdictBlock(f) {
 
 function viewLab() {
   const L = state.lab;
+  const D = state.drill;
   const head = `<section class="lab-hero">
     <div style="display:flex;flex-direction:column;gap:8px;flex:1 1 460px;min-width:0">
-      <span class="eyebrow" style="color:#a9bcff">BLIND LAB</span>
-      <h1>Hide payment bugs. Watch Paritas find them.</h1>
-      <p>We generate a full sale day and secretly inject 2–3 faults. Paritas diagnoses without seeing the answers. Then you reveal the truth.</p>
+      <span class="eyebrow" style="color:#a9bcff">ON-CALL DRILL · BLIND LAB</span>
+      <h1>You vs the J.A.R.V.I.S. engine</h1>
+      <p>We generate a sale day, then secretly break checkout with 2–3 hidden payment bugs and decoy deploys. You get what an on-call engineer gets: the spike and the deploy log. Make your call. The engine signs its answer before either of you sees the truth.</p>
     </div>
-    <div class="actions" style="width:auto">
-      <button class="btn btn-primary btn-lg" data-action="simulate">${L ? 'Run again' : 'Simulate a sale day'}</button>
-      <button class="btn btn-ghost-light btn-lg" data-action="reveal" ${L && !L.revealed ? '' : 'disabled'}>Lock in &amp; reveal</button>
+    <div class="actions" style="width:auto;flex-direction:column;align-items:stretch">
+      <button class="btn btn-primary btn-lg" data-action="simulate">${L ? 'New incident' : 'Start a drill'}</button>
+      ${D.rounds ? `<span class="drill-tally mono">You ${D.you}/${D.rounds} · Engine ${D.engine}/${D.rounds}</span>` : ''}
     </div>
   </section>`;
   if (!L) return `<div class="stack" style="gap:18px">${head}
-    <section class="card empty"><h2 style="font-size:20px">No sale day yet</h2><p class="muted" style="margin:0">Press “Simulate a sale day” to generate 400 orders with hidden faults.</p></section></div>`;
-  const c = L.report.trace.causes;
-  const rows = c.map((cause) => {
+    <section class="card empty"><h2 style="font-size:20px">No incident yet</h2><p class="muted" style="margin:0">Press “Start a drill”. 400 orders, hidden bugs, decoy deploys. Takes about a minute.</p></section>
+    ${benchBlock()}</div>`;
+
+  const r = L.report;
+  const r1 = r.trace.causes.find((c) => c.rule === 'R1');
+  const truth = L.data.lab.truth.find((x) => x.fault === 'webhook_outage');
+  const truthDeploy = truth ? r.deploys.find((d) => d.service === truth.deploy.service && d.version === truth.deploy.version) : null;
+  const guessDeploy = L.guess !== undefined && L.guess !== 'none' ? r.deploys[Number(L.guess)] : null;
+  const youRight = !!truthDeploy && guessDeploy === truthDeploy;
+  const engineRow = L.score.rows.find((x) => x.fault === 'webhook_outage');
+  const engineRight = !!engineRow && engineRow.match;
+  const challenge = L.challenge && !L.revealed ? `<p class="callout callout-blue" style="margin:0">Someone challenged you with incident <span class="mono">#${L.data.lab.seed}</span>: the same day, the same hidden bugs. Make your call.</p>` : '';
+  const near = truth && truth.hard ? r.deploys.find((d) => d.time > truth.deploy.time && d !== truthDeploy && r1 && d.time <= r1.windowStart) : null;
+
+  const call = !L.revealed ? `<section class="card stack" style="gap:14px">
+      <div class="alert-head"><span class="sev sev-SEV1">ALERT</span><b>${r1 ? `Customers are paying but getting no order: ${plural(r1.count, 'payment')} between ${fmtTime(r1.windowStart)} and ${fmtTime(r1.windowEnd)}.` : 'Something is off with payments today.'}</b></div>
+      ${chart(r, { hint: false })}
+      <h2 style="font-size:17px">Your call: which deploy broke checkout?</h2>
+      <form class="guess" data-form="guess">
+        ${r.deploys.map((d, i) => `<label class="guess-opt"><input type="radio" name="g" value="${i}" ${String(L.guess) === String(i) ? 'checked' : ''}><span class="mono">${fmtTime(d.time)}</span><b>${esc(deployName(d))}</b></label>`).join('')}
+        <label class="guess-opt"><input type="radio" name="g" value="none" ${L.guess === 'none' ? 'checked' : ''}><span class="mono">—</span><b>None of these deploys</b></label>
+        <button class="btn btn-primary btn-lg" data-action="reveal" ${L.guess === undefined ? 'disabled' : ''}>Lock in my call &amp; reveal</button>
+      </form>
+    </section>`
+  : `<section class="card stack drill-result ${youRight ? 'won' : 'lost'}" style="gap:12px">
+      <span class="eyebrow">RESULT · INCIDENT #${L.data.lab.seed}</span>
+      <h2 style="font-size:26px;font-weight:800">${youRight && engineRight ? 'Tie: you both found it.' : !youRight && engineRight ? 'The engine wins this one.' : youRight ? 'You beat the engine!' : 'Nobody found it.'}</h2>
+      <div class="vs">
+        <div><small>YOU SAID</small><b class="mono">${guessDeploy ? esc(deployName(guessDeploy)) : 'None of these'}</b>${youRight ? '<span class="pill pill-good">✓ Right</span>' : '<span class="pill pill-bad">✗ Wrong</span>'}</div>
+        <div><small>J.A.R.V.I.S. ENGINE SAID</small><b class="mono">${r1 && r1.deploy ? esc(deployName(r1.deploy)) : 'Not sure'}</b>${engineRight ? `<span class="pill pill-good">✓ Right · ${esc(r1.confidence)}</span>` : '<span class="pill pill-bad">✗ Wrong</span>'}</div>
+        <div><small>HIDDEN TRUTH</small><b class="mono">${truthDeploy ? esc(deployName(truthDeploy)) : '—'}</b><span class="pill pill-locked">${truth && truth.hard ? 'Hard day' : 'Normal day'}</span></div>
+      </div>
+      ${near ? `<p style="margin:0;font-size:14px;color:var(--ink2)"><span class="mono">${esc(deployName(near))}</span> shipped <i>after</i> the culprit, right before the spike: the trap. ${guessDeploy === near ? 'That’s the one you picked, and the one most people pick.' : ''} The engine ruled it out because ${esc(r1?.suspects?.find((x) => x.deploy === near)?.why.slice(2).join('; ') || 'it scored lower')}.</p>` : ''}
+      <div class="share-row">
+        <button class="btn btn-primary" data-action="share-lab">Copy challenge</button>
+        ${appUrl() ? `<button class="btn" data-action="share-x">Post on X</button><button class="btn" data-action="share-li">Share on LinkedIn</button>` : ''}
+      </div>
+    </section>`;
+
+  const rows = r.trace.causes.map((cause) => {
     const row = L.score.rows.find((x) => x.found === cause);
-    const truth = L.revealed ? (row ? row.label : 'Not injected: false alarm') : 'Hidden until you reveal';
-    const res = L.revealed ? (row && row.match ? '<span class="pill pill-match">✓ MATCH</span>' : '<span class="pill pill-bad">✗ FALSE ALARM</span>') : '<span class="pill pill-locked">Locked</span>';
-    return `<tr><td style="font-weight:600">${esc(cause.title)}</td><td>${cause.confidence}</td><td>${esc(truth)}</td><td>${res}</td></tr>`;
+    const res = row && row.match ? '<span class="pill pill-match">✓ MATCH</span>' : '<span class="pill pill-bad">✗ FALSE ALARM</span>';
+    return `<tr><td style="font-weight:600">${esc(cause.title)}</td><td>${cause.confidence}</td><td>${esc(row ? row.label : 'Not injected')}</td><td>${res}</td></tr>`;
   });
-  const missed = L.revealed ? L.score.rows.filter((x) => !x.match).map((x) => `<tr><td class="muted">Not found</td><td>—</td><td>${esc(x.label)}</td><td><span class="pill pill-bad">✗ MISS</span></td></tr>`) : [];
-  const decoys = L.report.trace.ruledOut.filter((x) => x.clean).map((x) => deployName(x.deploy));
-  const challenge = L.challenge ? `<p class="callout callout-blue" style="margin:0">You opened challenge day <span class="mono">#${L.data.lab.seed}</span>: the same hidden bugs the sender saw. Look at the diagnosis, then lock in and reveal.</p>` : '';
-  const t = L.data.lab.truth.find((x) => x.fault === 'webhook_outage');
-  const near = t && t.hard ? L.report.deploys.find((d) => d.time > t.deploy.time && d.service !== 'checkout-api' && L.report.trace.causes.some((c) => c.suspects?.some((s) => s.deploy === d))) : null;
-  const hardNote = near ? `Hard day: <span class="mono">${esc(deployName(near))}</span> shipped after the culprit, right before the spike. “Blame the latest deploy” would have been wrong. The evidence score was not.` : '';
+  const missed = L.score.rows.filter((x) => !x.match).map((x) => `<tr><td class="muted">Not found</td><td>—</td><td>${esc(x.label)}</td><td><span class="pill pill-bad">✗ MISS</span></td></tr>`);
+
   return `<div class="stack" style="gap:18px">${head}${challenge}
     <div class="row" style="gap:18px;align-items:flex-start">
-      <section class="card stack" style="flex:3 1 640px;min-width:0;gap:12px">
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px">
-          <h2 style="font-size:17px">Paritas's diagnosis</h2>
-          <span class="muted" style="font-size:13px">${L.report.orders.length} orders · ${L.report.payments.length} payments · ${plural(L.report.deploys.length, 'deploy')} · ${plural(L.data.lab.truth.length, 'hidden fault')}</span>
-        </div>
-        <div class="table-wrap"><table style="min-width:560px">
-          <thead><tr><th>PARITAS SAID</th><th>CONFIDENCE</th><th>HIDDEN TRUTH</th><th>RESULT</th></tr></thead>
-          <tbody>${rows.join('')}${missed.join('')}</tbody>
-        </table></div>
-        <div class="actions">
-          <button class="btn" data-action="lab-open">Open this day in Money check</button>
-          <button class="btn" data-action="lab-download">Download this data</button>
-        </div>
-      </section>
+      <div class="stack" style="flex:3 1 640px;min-width:0;gap:18px">
+        ${call}
+        <section class="card stack" style="gap:12px">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px">
+            <h2 style="font-size:17px">The engine's full diagnosis</h2>
+            <span class="muted" style="font-size:13px">${r.orders.length} orders · ${r.payments.length} payments · ${plural(r.deploys.length, 'deploy')} · ${plural(L.data.lab.truth.length, 'hidden bug')}</span>
+          </div>
+          ${L.revealed ? `<div class="table-wrap"><table style="min-width:560px">
+            <thead><tr><th>ENGINE SAID</th><th>CONFIDENCE</th><th>HIDDEN TRUTH</th><th>RESULT</th></tr></thead>
+            <tbody>${rows.join('')}${missed.join('')}</tbody>
+          </table></div>
+          <p class="proof" style="margin:0">${L.score.caught === L.score.total && !L.score.falseAlarms.length ? `Caught all ${L.score.total} hidden bugs with 0 false alarms.` : `${L.score.caught}/${L.score.total} caught · ${plural(L.score.falseAlarms.length, 'false alarm')}.`}</p>
+          <div class="actions">
+            <button class="btn" data-action="lab-open">Open the full trace</button>
+            <button class="btn" data-action="lab-download">Download this data</button>
+          </div>`
+          : `<p class="sealed">🔒 Sealed: the engine has committed ${plural(r.trace.causes.length, 'finding')}. They unlock when you lock in your call.</p>`}
+        </section>
+      </div>
       <aside class="card stack" style="flex:1 1 260px;min-width:0;gap:10px">
-        <span class="eyebrow">SCOREBOARD</span>
-        <span class="score">${L.revealed ? `${L.score.caught}/${L.score.total}` : `?/${L.score.total}`}</span>
-        <span style="font-size:14px;color:var(--ink2)">${L.revealed ? `${L.score.caught === L.score.total && !L.score.falseAlarms.length ? 'Caught every hidden fault · 0 false alarms' : `${L.score.caught} caught · ${L.score.falseAlarms.length} false alarm${L.score.falseAlarms.length === 1 ? '' : 's'}`}` : 'Lock in to see how Paritas did.'}</span>
-        <span class="muted" style="font-size:13px">Session: ${state.labCaught}/${state.labTotal} faults caught in ${plural(state.labRuns, 'run')}.</span>
+        <span class="eyebrow">THIS SESSION</span>
+        <div class="tally"><div><small>YOU</small><b>${D.you}/${D.rounds}</b></div><div><small>ENGINE</small><b>${D.engine}/${D.rounds}</b></div></div>
         <div class="signed">
-          <b>${L.revealed ? (L.verified ? '✓ Signature verified' : '✗ Signature does not match') : '🔒 Diagnosis signed'}</b>
+          <b>${L.revealed ? (L.verified ? '✓ Signature verified' : '✗ Signature does not match') : '🔒 Engine answer signed'}</b>
           <span class="mono" title="SHA-256 of the committed diagnosis">${L.commit.hash.slice(0, 16)}…${L.commit.hash.slice(-6)}</span>
-          <small class="muted">${L.revealed ? (L.verified ? 'The diagnosis was not changed after it was committed.' : 'The diagnosis changed after commit.') : `Committed at ${new Date(L.commit.committedAt).toLocaleTimeString('en-GB')}, before the truth is revealed.`}</small>
+          <small class="muted">${L.revealed ? (L.verified ? 'The answer was not changed after it was committed.' : 'The answer changed after commit.') : `Committed at ${new Date(L.commit.committedAt).toLocaleTimeString('en-GB')}, before anyone sees the truth.`}</small>
           <button class="link-btn" data-action="copy-commit" style="font-size:13px;align-self:flex-start">Copy signed statement</button>
         </div>
-        ${L.revealed && hardNote ? `<span style="font-size:13px;color:var(--ink2)">${hardNote}</span>` : ''}
-        ${L.revealed && decoys.length ? `<span class="muted" style="font-size:13px">Decoy deploy${decoys.length > 1 ? 's' : ''} correctly ruled out: <span class="mono">${esc(decoys.join(', '))}</span></span>` : ''}
-        <button class="btn" data-action="share-lab" ${L.revealed ? '' : 'disabled'}>Share as a challenge</button>
+        <small class="muted">Why drills? Most incident time is spent blaming the wrong change. Practise on a sale day before it's real.</small>
       </aside>
     </div>
     ${benchBlock()}
@@ -2349,8 +2419,8 @@ function benchBlock() {
     ${b ? `<div class="table-wrap"><table style="min-width:560px">
       <thead><tr><th>METHOD</th><th>ALL OUTAGE DAYS (${b.outageDays})</th><th>HARD DAYS (${b.hardDays})</th></tr></thead>
       <tbody>
-        <tr class="win"><td><b>Paritas · J.A.R.V.I.S. evidence score</b></td><td><b>${b.paritas.deployRight}/${b.outageDays} · ${pct(b.paritas.deployRight, b.outageDays)}</b><div class="bar"><span style="width:${pct(b.paritas.deployRight, b.outageDays)}"></span></div></td><td><b>${b.paritas.hardRight}/${b.hardDays} · ${pct(b.paritas.hardRight, b.hardDays)}</b></td></tr>
-        ${BASELINES.map((x) => { const v = b.baselines[x.id]; return `<tr><td>${x.name}</td><td>${v.right}/${b.outageDays} · ${pct(v.right, b.outageDays)}<div class="bar bar-grey"><span style="width:${pct(v.right, b.outageDays)}"></span></div></td><td>${v.hardRight}/${b.hardDays} · ${pct(v.hardRight, b.hardDays)}</td></tr>`; }).join('')}
+        <tr class="win"><td><b>Paritas · J.A.R.V.I.S. evidence score</b></td><td><b>${b.paritas.deployRight}/${b.outageDays} · ${pct(b.paritas.deployRight, b.outageDays)}</b><div class="bbar"><span style="width:${pct(b.paritas.deployRight, b.outageDays)}"></span></div></td><td><b>${b.paritas.hardRight}/${b.hardDays} · ${pct(b.paritas.hardRight, b.hardDays)}</b></td></tr>
+        ${BASELINES.map((x) => { const v = b.baselines[x.id]; return `<tr><td>${x.name}</td><td>${v.right}/${b.outageDays} · ${pct(v.right, b.outageDays)}<div class="bbar bbar-grey"><span style="width:${pct(v.right, b.outageDays)}"></span></div></td><td>${v.hardRight}/${b.hardDays} · ${pct(v.hardRight, b.hardDays)}</td></tr>`; }).join('')}
       </tbody></table></div>
       <p class="proof">Across ${b.days} days Paritas caught <b>${b.paritas.faultsCaught}/${b.paritas.faultsTotal}</b> hidden faults with <b>${b.paritas.falseAlarms}</b> false alarms. Synthetic data; weights fixed before testing.</p>`
       : '<p class="muted" style="margin:0">Runs in your browser in about a second.</p>'}
@@ -2536,6 +2606,8 @@ window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); }
 
 // ---------- events ----------
 $app.addEventListener('change', async (e) => {
+  const g = e.target.closest('[data-form=guess] input[name=g]');
+  if (g && state.lab && !state.lab.revealed) { state.lab.guess = g.value; render(); return; }
   const input = e.target.closest('[data-file]');
   if (input && input.files[0]) {
     const file = input.files[0];
@@ -2553,6 +2625,21 @@ $app.addEventListener('change', async (e) => {
 });
 
 $app.addEventListener('submit', (e) => {
+  if (e.target.closest('[data-form=guess]')) { e.preventDefault(); return; }
+  const af = e.target.closest('[data-form=act]');
+  if (af) {
+    e.preventDefault();
+    const by = String(new FormData(af).get('by') || '').trim();
+    const f = state.found, iss = f.issue;
+    if (!by) { toast('Type your name to approve.'); return; }
+    const key = iss ? (iss.paymentId || iss.orderId) : (f.payment?.id || f.order?.id || '');
+    const audit = loadAudit();
+    // Issues get a recovery check on the next data; a plain follow-up (e.g. resend confirmation) is just logged.
+    audit.unshift({ id: Date.now().toString(36), at: Date.now(), by, rule: f.cause?.rule ?? iss?.type ?? 'support', title: f.verdict.label, action: state.actPending, count: 1, amount: iss ? iss.amount : 0, currency: state.report.analysis.currency, keys: key ? [key] : [], fingerprint: state.fingerprint, status: iss ? 'approved' : 'done' });
+    saveAudit(audit);
+    toast(`Logged: ${state.actPending} · approved by ${by}`);
+    state.actPending = null; render(); return;
+  }
   const ap = e.target.closest('[data-form=approve]');
   if (ap) { e.preventDefault(); approveRecovery(ap.dataset.rank, String(new FormData(ap).get('by') || '').trim()); return; }
   const form = e.target.closest('[data-form=lookup]');
@@ -2564,13 +2651,28 @@ $app.addEventListener('submit', (e) => {
 function doLookup(q) {
   state.query = String(q ?? '').trim();
   const r = state.report;
+  state.actPending = null;
   state.found = lookup({ orders: r.orders, payments: r.payments, analysis: r.analysis, causes: r.trace.causes }, state.query);
   if (view() !== 'resolve') go('resolve'); else render();
 }
 
+function challengeUrl() { return appUrl() ? `${appUrl()}#lab/${state.lab.data.lab.seed}` : ''; }
+function challengeText() {
+  const L = state.lab, r1 = L.report.trace.causes.find((c) => c.rule === 'R1');
+  const truth = L.data.lab.truth.find((x) => x.fault === 'webhook_outage');
+  const g = L.guess !== 'none' ? L.report.deploys[Number(L.guess)] : null;
+  const name = (d) => (d ? `${d.service} ${d.version}`.trim() : 'no deploy');
+  const head = L.youRight
+    ? `On-call drill #${L.data.lab.seed}: checkout broke and I found the bad deploy (${name(g)}) ✅`
+    : `On-call drill #${L.data.lab.seed}: checkout broke and I blamed ${name(g)} ❌`;
+  const engine = L.engineRight ? `The J.A.R.V.I.S. engine in Paritas named ${name(r1?.deploy)} ✅` : 'The J.A.R.V.I.S. engine missed it too';
+  const url = challengeUrl();
+  return `${head}. ${engine}, caught ${L.score.caught}/${L.score.total} hidden payment bugs, and signed its answer before the reveal.${truth && truth.hard && !L.youRight ? ' The trap: a decoy deploy right before the spike.' : ''} Can you beat it?${url ? ' ' + url : ''} #SantaiHackWeek`;
+}
+
 function newLab(fixedSeed = null) {
   const seed = fixedSeed ?? Math.floor(Math.random() * 1e9);
-  const data = labDataset(seed);
+  const data = labDataset(seed, { withOutage: true });
   const res = runCheck({ ordersText: data.ordersText, paymentsText: data.paymentsText, deploysText: data.deploysText });
   // Commit (sign) the diagnosis before anyone sees the truth.
   state.lab = { data, report: res.report, score: scoreLab(data.lab.truth, res.report.trace.causes), revealed: false, commit: commitDiagnosis(seed, res.report.trace.causes) };
@@ -2616,11 +2718,20 @@ $app.addEventListener('click', (e) => {
       download('paritas-issues.csv', toCSV(rows)); break;
     }
     case 'copy-reply': copy(state.found.reply, 'Reply copied'); break;
-    case 'act': toast(`Noted: "${t.dataset.label}". Paritas doesn't move money; do this in your gateway dashboard.`); break;
+    case 'act': state.actPending = t.dataset.label; render(); setTimeout(() => document.querySelector('[data-form=act] input')?.focus(), 0); break;
+    case 'act-cancel': state.actPending = null; render(); break;
     case 'simulate': newLab(); if (hashSeed() !== null) { history.replaceState(null, '', '#lab'); } render(); break;
     case 'reveal': {
-      const L = state.lab; if (!L || L.revealed) break;
-      L.revealed = true; L.verified = verifyCommit(L.commit); state.labRuns++; state.labCaught += L.score.caught; state.labTotal += L.score.total; render(); break;
+      e.preventDefault();
+      const L = state.lab; if (!L || L.revealed || L.guess === undefined) break;
+      L.revealed = true; L.verified = verifyCommit(L.commit);
+      const truth = L.data.lab.truth.find((x) => x.fault === 'webhook_outage');
+      const g = L.guess !== 'none' ? L.report.deploys[Number(L.guess)] : null;
+      L.youRight = !!truth && !!g && g.service === truth.deploy.service && g.version === truth.deploy.version;
+      L.engineRight = !!L.score.rows.find((x) => x.fault === 'webhook_outage' && x.match);
+      state.drill.rounds++; if (L.youRight) state.drill.you++; if (L.engineRight) state.drill.engine++;
+      state.labRuns++; state.labCaught += L.score.caught; state.labTotal += L.score.total;
+      render(); break;
     }
     case 'lab-open': {
       const d = state.lab.data;
@@ -2632,13 +2743,9 @@ $app.addEventListener('click', (e) => {
       const d = state.lab.data;
       download('lab-orders.csv', d.ordersText); download('lab-payments.csv', d.paymentsText); download('lab-deploys.csv', d.deploysText); break;
     }
-    case 'share-lab': {
-      const L = state.lab;
-      const seed = L.data.lab.seed;
-      const url = appUrl() ? `${appUrl()}#lab/${seed}` : '';
-      copy(`Blind sale day #${seed}: ${plural(L.score.total, 'hidden payment bug')} among 400 orders and decoy deploys. Paritas found ${L.score.caught}/${L.score.total} with ${L.score.falseAlarms.length} false alarms${L.data.lab.truth.some((x) => x.fault === 'webhook_outage') ? ', named the deploy behind the outage,' : ''} and signed its answer before the reveal. Can you find them first?${url ? ' ' + url : ''} #SantaiHackWeek`, url ? 'Challenge link copied: anyone who opens it gets the same day' : 'Result copied');
-      break;
-    }
+    case 'share-lab': copy(challengeText(), appUrl() ? 'Challenge copied: anyone who opens the link gets the same incident' : 'Result copied'); break;
+    case 'share-x': window.open('https://twitter.com/intent/tweet?text=' + encodeURIComponent(challengeText()), '_blank', 'noopener'); break;
+    case 'share-li': copy(challengeText(), 'Post text copied: paste it into LinkedIn'); window.open('https://www.linkedin.com/sharing/share-offsite/?url=' + encodeURIComponent(challengeUrl()), '_blank', 'noopener'); break;
   }
 });
 

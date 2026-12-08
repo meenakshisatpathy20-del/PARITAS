@@ -18,6 +18,7 @@ Start with [`santai/00-START-HERE.md`](santai/00-START-HERE.md).
 | **Incident report** | One click: a postmortem in Markdown with severity, timeline, score table, evidence, fixes and recovery. No customer IDs. |
 | **Customer lookup** | Search a payment or order ID to get a verdict and a ready reply for the customer. |
 | **Live mode** (Node server) | Gateway webhooks (Razorpay, Stripe), your app and your CI stream events to Paritas. Every event re-runs the engine, so a bad deploy shows up in minutes. "Send test events" streams a simulated sale day. |
+| **On-call drill** | You vs the J.A.R.V.I.S. engine: an incident with the spike and the deploy log. Make your call, then the engine's signed answer and the hidden truth are revealed. Share a challenge link (same incident for anyone), post to X or LinkedIn with a preview card. |
 | **Blind Lab** | Generates a sale day with 2–3 hidden faults and decoy deploys (on hard days an unrelated service ships right before the spike). Paritas diagnoses blind and **signs** its diagnosis (SHA-256) before the reveal. Built-in benchmark against simple rules. |
 
 ## Proof

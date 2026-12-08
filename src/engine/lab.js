@@ -43,7 +43,9 @@ export function generateSaleDay(seed = Date.now() % 1e9, opts = {}) {
   const nOrders = opts.orders ?? 400;
 
   const faultCount = opts.faultCount ?? between(2, 3);
-  const faults = opts.faults ?? shuffle(Object.keys(FAULTS)).slice(0, faultCount);
+  let faults = opts.faults ?? shuffle(Object.keys(FAULTS)).slice(0, faultCount);
+  // On-call drill: every day has a checkout outage behind one of the deploys.
+  if (opts.withOutage && !faults.includes('webhook_outage')) faults = ['webhook_outage', ...faults.slice(0, faults.length - 1)];
   const has = (f) => faults.includes(f);
 
   // Deploys: a culprit (only if the outage fault is in play) plus decoys far from it.

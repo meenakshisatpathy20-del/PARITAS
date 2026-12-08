@@ -93,3 +93,14 @@ test('Severity uses fixed thresholds', () => {
   const f = labDataset(5, { faults: ['float_bug'] });
   assert.equal(runCheck(f).report.trace.severity.level, 'SEV3');
 });
+
+test('On-call drill days (always an outage) are diagnosed right, deploy named, 300 days', () => {
+  for (let seed = 1000; seed < 1300; seed++) {
+    const d = labDataset(seed, { withOutage: true });
+    assert.ok(d.lab.faults.includes('webhook_outage'));
+    const r = runCheck(d).report;
+    const s = scoreLab(d.lab.truth, r.trace.causes);
+    assert.equal(s.caught, s.total, `seed ${seed}`);
+    assert.equal(s.falseAlarms.length, 0, `seed ${seed}`);
+  }
+});
