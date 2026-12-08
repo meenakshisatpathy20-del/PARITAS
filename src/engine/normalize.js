@@ -11,7 +11,7 @@ const ORDER_COLUMNS = {
   payment_id: ['payment_id', 'payment id', 'razorpay_payment_id', 'transaction_id', 'txn_id', 'charge_id', 'payment_intent']
 };
 
-const PAYMENT_COLUMNS = {
+export const PAYMENT_COLUMNS = {
   payment_id: ['payment_id', 'payment id', 'id', 'txn_id', 'transaction_id', 'charge_id', 'entity_id'],
   order_id: ['order_id', 'order id', 'receipt', 'metadata.order_id', 'metadata[order_id]', 'notes.order_id', 'notes[order_id]', 'merchant_order_id', 'reference'],
   created_at: ['created_at', 'created at', 'created', 'created (utc)', 'date', 'timestamp', 'time', 'captured_at'],

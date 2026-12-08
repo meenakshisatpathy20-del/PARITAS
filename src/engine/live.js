@@ -2,6 +2,16 @@
 // and re-runs the same J.A.R.V.I.S. engine on them. Pure JS: the Node server and the browser both use it.
 import { toCSV } from './csv.js';
 import { runCheck, labDataset } from './index.js';
+import { sha256 } from './sign.js';
+
+// PII scrub (as in J.A.R.V.I.S.): emails and phone numbers from webhooks are replaced by a stable
+// pseudonymous ID before they are stored, so Paritas never keeps contact details.
+export function scrubCustomer(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  if (s.includes('@') || /^\+?[\d\s-]{8,}$/.test(s)) return 'cus_' + sha256(s.toLowerCase().replace(/\s|-/g, '')).slice(0, 10);
+  return s;
+}
 
 const ORDER_HEADERS = ['order_id', 'created_at', 'customer_id', 'amount', 'currency', 'status', 'payment_id'];
 const PAYMENT_HEADERS = ['id', 'order_id', 'created_at', 'customer_id', 'amount', 'currency', 'status', 'method', 'amount_refunded', 'refund_status'];
@@ -56,7 +66,7 @@ export class LiveStore {
     const row = {
       order_id: id,
       created_at: prev.created_at ?? toMs(b.created_at),
-      customer_id: str(b.customer_id) || prev.customer_id || '',
+      customer_id: scrubCustomer(b.customer_id) || prev.customer_id || '',
       amount,
       currency: (str(b.currency) || prev.currency || 'INR').toUpperCase(),
       status: str(b.status) || prev.status || 'pending',
@@ -79,7 +89,7 @@ export class LiveStore {
       id,
       order_id: str(b.order_id) || prev.order_id || '',
       created_at: prev.created_at ?? toMs(b.created_at),
-      customer_id: str(b.customer_id) || prev.customer_id || '',
+      customer_id: scrubCustomer(b.customer_id) || prev.customer_id || '',
       amount,
       currency: (str(b.currency) || prev.currency || 'INR').toUpperCase(),
       status: str(b.status) || prev.status || 'pending',
@@ -173,9 +183,9 @@ export class LiveStore {
     const a = r.analysis;
     return {
       ...base, ready: true,
-      currency: a.currency, totalAmount: a.totalAmount, totalCount: a.totalCount,
+      currency: a.currency, totalAmount: a.totalAmount, totalCount: a.totalCount, severity: r.trace.severity?.level, severityReason: r.trace.severity?.reason,
       byType: Object.fromEntries(Object.entries(a.byType).map(([k, v]) => [k, { title: v.title, count: v.count, amount: v.amount }])),
-      causes: r.trace.causes.map(({ issueKeys, ...c }) => c),
+      causes: r.trace.causes.map(({ issueKeys, suspects, ...c }) => c),
       ruledOut: r.trace.ruledOut
     };
   }

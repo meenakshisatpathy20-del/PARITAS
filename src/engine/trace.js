@@ -10,6 +10,8 @@ const fmtTime = (t) => {
   return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 };
 const deployName = (d) => `${d.service}${d.version ? ' ' + d.version : ''}`;
+const SYMBOL = { INR: '₹', USD: '$', EUR: '€', GBP: '£' };
+const money2 = (minor, cur = 'INR') => (SYMBOL[cur] ?? cur + ' ') + Math.round(minor / 100).toLocaleString(cur === 'INR' ? 'en-IN' : 'en-US');
 
 export const FIXES = {
   R1: `// Save the order first, answer the gateway last
@@ -63,15 +65,58 @@ function lateUpi(issue) {
     && issue.time - issue.orderTime > 10 * MIN;
 }
 
-function confidenceForDeploy(windowStart, deploys) {
-  let best = null;
+// ---------- J.A.R.V.I.S. evidence score for deploy suspects ----------
+// score = 3·A + 2·O + 2·L − 3·X   (weights fixed before testing, same shape as J.A.R.V.I.S.)
+//   A attribution: share of the spike's issues that happened after this deploy went live
+//   O onset:       went live 0–30 min before the spike (1) or 30–60 min before (0.5)
+//   L path:        the service sits on the money path (checkout, payments, orders, webhooks) = 1,
+//                  unknown = 0.5, clearly off it (search, catalog, notifications…) = 0
+//   X contradiction: issues were already rising in the 15 min before this deploy
+export const SCORE_WEIGHTS = { A: 3, O: 2, L: 2, X: 3 };
+const ON_PATH = /checkout|payment|pay|order|webhook|billing|ledger|wallet|refund|gateway|api|backend|monolith|core/i;
+const OFF_PATH = /search|catalog|catalogue|notification|email|sms|cms|content|image|media|recommend|analytics|review|wishlist|cart|seo|marketing|admin-ui|docs/i;
+
+export function pathFit(service) {
+  const s = String(service ?? '');
+  if (OFF_PATH.test(s) && !/checkout|payment|order|webhook/i.test(s)) return { value: 0, note: `${s} is not on the money path` };
+  if (ON_PATH.test(s)) return { value: 1, note: `${s} is on the money path` };
+  return { value: 0.5, note: `${s}: not sure whether it touches payments` };
+}
+
+export function scoreSuspects(windowStart, windowEnd, items, deploys) {
+  const suspects = [];
   for (const d of deploys) {
+    if (d.time < windowStart - 60 * MIN || d.time > windowEnd) continue;
     const gap = windowStart - d.time;
-    if (gap < 0 || gap > 60 * MIN) continue;
-    if (!best || gap < best.gap) best = { deploy: d, gap };
+    const A = items.length ? items.filter((x) => x.time >= d.time).length / items.length : 0;
+    const O = gap >= 0 && gap <= 30 * MIN ? 1 : gap > 30 * MIN && gap <= 60 * MIN ? 0.5 : 0;
+    const fit = pathFit(d.service);
+    const before = items.filter((x) => x.time < d.time && x.time >= d.time - 15 * MIN).length;
+    const X = before >= 3 ? 1 : 0;
+    const W = SCORE_WEIGHTS;
+    const score = Math.round((W.A * A + W.O * O + W.L * fit.value - W.X * X) * 10) / 10;
+    const gapMin = Math.round(gap / MIN);
+    suspects.push({
+      deploy: d, score, terms: { A: Math.round(A * 100) / 100, O, L: fit.value, X },
+      why: [
+        `${Math.round(A * 100)}% of the spike came after it went live`,
+        gap >= 0 ? `went live ${gapMin} min before the spike` : `went live ${-gapMin} min after the spike had started`,
+        fit.note,
+        X ? `issues were already rising before it (${before} in the 15 min before)` : null
+      ].filter(Boolean)
+    });
   }
-  if (!best) return { confidence: 'Not sure', deploy: null, gapMin: null };
-  return { confidence: best.gap <= 15 * MIN ? 'High' : 'Medium', deploy: best.deploy, gapMin: Math.round(best.gap / MIN) };
+  suspects.sort((a, b) => b.score - a.score || b.deploy.time - a.deploy.time);
+  const [top, second] = suspects;
+  let confidence = 'Not sure';
+  if (top) {
+    const lead = top.score - (second ? second.score : 0);
+    if (top.score >= 5 && lead >= 2 && !top.terms.X && top.terms.L > 0) confidence = 'High';
+    else if (top.score >= 3 && lead >= 1) confidence = 'Medium';
+  }
+  suspects.forEach((s, i) => { s.verdict = i === 0 && confidence !== 'Not sure' ? 'Root cause' : 'Ruled out'; });
+  const blamed = confidence !== 'Not sure' ? top.deploy : null;
+  return { suspects, deploy: blamed, confidence, gapMin: blamed ? Math.round((windowStart - blamed.time) / MIN) : null, tie: confidence === 'Not sure' && suspects.length >= 2 ? [suspects[0], suspects[1]] : null };
 }
 
 export function diagnose(analysis, deploys = []) {
@@ -94,17 +139,22 @@ export function diagnose(analysis, deploys = []) {
     const avg = l1Rest.length / windows;
     const ratio = best.count / Math.max(avg, 0.0001);
     if (best.count >= 3 && ratio >= 3) {
-      const dep = confidenceForDeploy(best.start, deploys);
+      const dep = scoreSuspects(best.start, best.end, best.items, deploys);
       const amount = best.items.reduce((s, x) => s + x.amount, 0);
+      const minutes = Math.max(1, Math.round((best.end - best.start) / MIN));
+      const runnerUp = dep.deploy ? dep.suspects.find((x) => x.deploy !== dep.deploy) : null;
       const evidence = [
         `${best.count} of ${L1.length} "charged, no order" issues fall between ${fmtTime(best.start)} and ${fmtTime(best.end)}: ${Math.round(ratio)}× the normal rate.`,
         dep.deploy
-          ? `The window starts ${dep.gapMin} minute${dep.gapMin === 1 ? '' : 's'} after ${deployName(dep.deploy)} went live at ${fmtTime(dep.deploy.time)}.`
+          ? `The window starts ${dep.gapMin} minute${dep.gapMin === 1 ? '' : 's'} after ${deployName(dep.deploy)} went live at ${fmtTime(dep.deploy.time)}, and it scores highest of ${dep.suspects.length} suspect deploy${dep.suspects.length === 1 ? '' : 's'}.`
+          : dep.tie ? `Two deploys fit equally well: ${deployName(dep.tie[0].deploy)} and ${deployName(dep.tie[1].deploy)}. Check which one changed the webhook handler.`
           : (deploys.length ? 'No deploy happened in the hour before this window.' : 'Add your deploy times to check whether a deploy caused this.'),
-        'Every affected payment was captured at the gateway; only order creation failed.'
-      ];
+        runnerUp ? `${deployName(runnerUp.deploy)} went live ${runnerUp.deploy.time > dep.deploy.time ? 'later, closer to the spike' : 'nearby'}, but scores lower: ${runnerUp.why.slice(1).join('; ')}.` : null,
+        'Every affected payment was captured at the gateway; only order creation failed.',
+        `About ${money2(amount / minutes, analysis.currency)} of paid orders were lost per minute while it lasted.`
+      ].filter(Boolean);
       causes.push({
-        rule: 'R1', confidence: dep.confidence, deploy: dep.deploy,
+        rule: 'R1', confidence: dep.confidence, deploy: dep.deploy, suspects: dep.suspects, perMinute: Math.round(amount / minutes),
         title: dep.deploy
           ? `Your order webhook handler was failing from ${fmtTime(best.start)} to ${fmtTime(best.end)}, right after deploy ${deployName(dep.deploy)}.`
           : `Your order webhook handler was failing from ${fmtTime(best.start)} to ${fmtTime(best.end)}.`,
@@ -190,7 +240,11 @@ export function diagnose(analysis, deploys = []) {
   const timed = analysis.issues.filter((i) => i.time !== null);
   const span = earliest !== null && latest !== null ? Math.max(latest - earliest, HOUR_MS) : HOUR_MS;
   const ratePerHour = timed.length / (span / HOUR_MS);
+  const scored = new Map();
+  for (const c of causes) for (const x of c.suspects ?? []) scored.set(x.deploy, x);
   const ruledOut = deploys.filter((d) => !blamed.has(d)).map((d) => {
+    const sx = scored.get(d);
+    if (sx) return { deploy: d, clean: true, scoredOut: true, reason: `${deployName(d)} at ${fmtTime(d.time)}: near the spike, but J.A.R.V.I.S. scored it ${sx.score} vs ${causes.find((c) => c.suspects?.includes(sx))?.suspects[0].score ?? "the culprit"} for the culprit (${sx.why.slice(1).join('; ')}).` };
     const after = timed.filter((i) => i.time >= d.time && i.time < d.time + HOUR_MS).length;
     const rose = after > Math.max(2, ratePerHour * 3);
     return {

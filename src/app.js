@@ -1,5 +1,7 @@
 import { runCheck, labDataset, scoreLab, lookup, money, fmtTime, deployName, LEAK_TYPES, toCSV } from './engine/index.js';
 import { LiveStore, labEvents, applyEvent } from './engine/live.js';
+import { sha256, commitDiagnosis, verifyCommit } from './engine/sign.js';
+import { runBenchmark, BASELINES } from './engine/bench.js';
 
 const $app = document.getElementById('app');
 const $strip = document.getElementById('strip');
@@ -16,7 +18,10 @@ const state = {
   found: null,
   lab: null,             // { data, report, score, revealed }
   labRuns: 0, labCaught: 0, labTotal: 0,
-  live: { mode: null, summary: null, store: null, sim: null, poll: null }   // mode: 'server' | 'browser'
+  live: { mode: null, summary: null, store: null, sim: null, poll: null },  // mode: 'server' | 'browser'
+  recoveryOpen: null,    // rank of the cause whose recovery plan is open
+  fingerprint: '',       // sha256 of the data behind the current report
+  bench: null
 };
 
 // ---------- helpers ----------
@@ -50,9 +55,70 @@ function run(texts, source, extra = {}) {
   state.problems = null;
   state.report = res.report;
   state.source = source;
-  state.openLeak = null; state.found = null; state.query = '';
+  state.openLeak = null; state.found = null; state.query = ''; state.recoveryOpen = null;
+  state.fingerprint = sha256((texts.ordersText || '') + '\u0000' + (texts.paymentsText || ''));
   saveHistory(res.report, source);
+  recoveryCheck(res.report);
   return true;
+}
+
+// ---------- verified recovery: preview → a person approves → allow-listed action → recovery check ----------
+// Paritas never moves money itself. It prepares the file your team uploads to the gateway, records who
+// approved it, and on the next check with new data verifies that those issues are gone.
+const AUDIT_KEY = 'paritas.audit.v1';
+const loadAudit = () => { try { return JSON.parse(localStorage.getItem(AUDIT_KEY) || '[]'); } catch { return []; } };
+const saveAudit = (a) => { try { localStorage.setItem(AUDIT_KEY, JSON.stringify(a.slice(0, 30))); } catch { /* private mode */ } };
+
+const RECOVERY = {
+  R1: { types: ['L1'], action: 'Create the missing order, or refund if you can\'t fulfil it', file: 'refund_or_fulfil' },
+  R2: { types: ['L2'], action: 'Refund the duplicate charge', file: 'refund' },
+  R3: { types: ['L4'], action: null, runbook: 'No safe automatic action: each difference is 1 paise/cent. Ship the code fix; no customer action needed.' },
+  R4: { types: ['L3'], action: 'Hold shipment and ask the customer to pay again', file: 'hold' },
+  R5: { types: ['L1', 'L5'], action: 'Revive the order: the UPI payment arrived late', file: 'revive' },
+  R6: { types: ['L6'], action: 'Re-send the refund to the gateway', file: 'refund' }
+};
+const keyOf = (i) => i.paymentId || i.orderId;
+function recoveryItems(report, cause) {
+  const plan = RECOVERY[cause.rule];
+  const keys = new Set(cause.issueKeys || []);
+  return report.analysis.issues.filter((i) => plan.types.includes(i.type) && (keys.has(i.paymentId) || keys.has(i.orderId)));
+}
+function recoveryCheck(report) {
+  const audit = loadAudit();
+  const open = new Set(report.analysis.issues.map(keyOf));
+  const seen = new Set([...report.payments.map((p) => p.paymentId), ...report.orders.map((o) => o.orderId)]);
+  let changed = false;
+  for (const e of audit) {
+    if (e.status !== 'approved' || e.fingerprint === state.fingerprint) continue;
+    // Only payments that appear in the new data can be verified; a different day's data proves nothing.
+    const visible = e.keys.filter((k) => seen.has(k));
+    if (!visible.length) continue;
+    const still = visible.filter((k) => open.has(k)).length;
+    e.check = { at: Date.now(), still, resolved: visible.length - still, unseen: e.keys.length - visible.length };
+    e.status = still === 0 && visible.length === e.keys.length ? 'recovered' : still > 0 ? 'escalated' : 'approved';
+    changed = true;
+  }
+  if (changed) saveAudit(audit);
+}
+function approveRecovery(rank, name) {
+  const r = state.report, c = r.trace.causes.find((x) => String(x.rank) === String(rank));
+  const plan = RECOVERY[c.rule];
+  const items = recoveryItems(r, c);
+  if (!name) { toast('Type your name to approve.'); return; }
+  if (!items.length || !plan.action) return;
+  const rows = items.map((i) => ({ payment_id: i.paymentId, order_id: i.orderId, amount_minor: i.amount, action: plan.action, reason: LEAK_TYPES[i.type].title, approved_by: name }));
+  download(`paritas-recovery-${c.rule}.csv`, toCSV(rows));
+  const audit = loadAudit();
+  audit.unshift({ id: Date.now().toString(36), at: Date.now(), by: name, rule: c.rule, title: c.title, action: plan.action, count: items.length, amount: items.reduce((s, i) => s + i.amount, 0), currency: r.analysis.currency, keys: items.map(keyOf), fingerprint: state.fingerprint, status: 'approved' });
+  saveAudit(audit);
+  state.recoveryOpen = null;
+  toast(`Approved by ${name}: ${items.length} actions exported and logged`);
+  render();
+}
+function undoRecovery(id) {
+  const audit = loadAudit();
+  const e = audit.find((x) => x.id === id);
+  if (e && e.status === 'approved') { e.status = 'undone'; e.undoneAt = Date.now(); saveAudit(audit); toast('Approval undone: discard the exported file'); render(); }
 }
 
 // ---------- history: totals only, kept on this device ----------
@@ -146,7 +212,7 @@ function viewHome() {
 function engineSection() {
   const steps = [
     ['Line up the timeline', 'Orders, payments and deploys on one clock, so every leak has a time and a neighbour.'],
-    ['Rules score every suspect', 'Fixed rules, not guesses. The same files always give the same answer.'],
+    ['Score every suspect', 'score = 3·A + 2·O + 2·L − 3·X for each deploy. Fixed weights: the same files always give the same answer.'],
     ['Confidence in words', 'High, Medium or Not sure, with the evidence listed. Never a made-up percentage.'],
     ['Rule out the decoys', 'Deploys that changed nothing are cleared, with the reason. AI only explains.']
   ];
@@ -162,7 +228,7 @@ function engineSection() {
     <ol class="engine-steps">
       ${steps.map(([t, d], i) => `<li><span class="engine-num mono">${i + 1}</span><b>${t}</b><small>${d}</small></li>`).join('')}
     </ol>
-    <p class="proof"><b>Blind-tested:</b> on 300 simulated sale days with hidden faults, Paritas caught every fault with 0 false alarms and named the deploy behind every outage.</p>
+    <p class="proof"><b>Blind-tested on 300 sale days:</b> named the right deploy on <b>132/132</b> outages, where “blame the latest deploy” got 64/132 and 0/68 on hard days. Caught <b>749/749</b> hidden faults, 0 false alarms. Every Blind Lab diagnosis is signed before the reveal.</p>
   </section>`;
 }
 
@@ -341,6 +407,108 @@ function issueTable(group) {
   </section>`;
 }
 
+function sevBadge(sev) {
+  if (!sev) return '';
+  return `<span class="sev sev-${sev.level}" title="${esc(sev.reason)}">${sev.level}</span>`;
+}
+
+function timelineBlock(r) {
+  const t = r.trace;
+  const ev = [];
+  for (const d of r.deploys) ev.push({ t: d.time, kind: 'deploy', text: `Deploy ${deployName(d)} went live`, culprit: t.causes.some((c) => c.deploy === d) });
+  for (const c of t.causes) {
+    if (c.windowStart) { ev.push({ t: c.windowStart, kind: 'start', text: `Spike begins: "charged, no order" (#${c.rank})` }); ev.push({ t: c.windowEnd, kind: 'end', text: `Spike ends: ${plural(c.count, 'payment')} affected (#${c.rank})` }); }
+  }
+  if (!ev.length) return '';
+  ev.sort((a, b) => a.t - b.t);
+  return `<section class="card stack" style="gap:10px">
+    <h2 style="font-size:17px">Incident timeline</h2>
+    <ol class="timeline">${ev.map((e) => `<li class="tl-${e.kind}${e.culprit ? ' tl-culprit' : ''}"><span class="mono tl-time">${fmtTime(e.t)}</span><span>${esc(e.text)}${e.culprit ? ' <b class="tl-tag">likely root cause</b>' : ''}</span></li>`).join('')}</ol>
+  </section>`;
+}
+
+function suspectsTable(c) {
+  if (!c.suspects || !c.suspects.length) return '';
+  return `<details class="suspects" open>
+    <summary>Why J.A.R.V.I.S. believes it: every suspect deploy, scored</summary>
+    <div class="table-wrap"><table style="min-width:560px">
+      <thead><tr><th>DEPLOY</th><th title="Share of the spike after it went live">A ×3</th><th title="Went live 0–30 min before the spike">O ×2</th><th title="On the money path">L ×2</th><th title="Issues already rising before it">X ×−3</th><th>SCORE</th><th>VERDICT</th></tr></thead>
+      <tbody>${c.suspects.map((x) => `<tr${x.verdict === 'Root cause' ? ' class="win"' : ''}><td class="mono" title="${esc(x.why.join('; '))}">${esc(deployName(x.deploy))} <span class="muted">${fmtTime(x.deploy.time)}</span></td><td>${x.terms.A}</td><td>${x.terms.O}</td><td>${x.terms.L}</td><td>${x.terms.X}</td><td><b>${x.score}</b></td><td>${x.verdict === 'Root cause' ? '<span class="pill pill-bad">Root cause</span>' : '<span class="pill pill-locked">Ruled out</span>'}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <small class="muted">score = 3·A + 2·O + 2·L − 3·X · weights fixed before testing · High needs ≥ 5 and a lead of ≥ 2</small>
+  </details>`;
+}
+
+function recoveryBlock(r, c) {
+  const plan = RECOVERY[c.rule];
+  const items = recoveryItems(r, c);
+  const audit = loadAudit().filter((e) => e.rule === c.rule && e.fingerprint === state.fingerprint && e.status === 'approved');
+  if (audit.length) return `<div class="recovery done"><b>✓ Approved by ${esc(audit[0].by)}</b> · ${plural(audit[0].count, 'action')} exported · recovery is checked on your next upload or live data. <button class="link-btn" data-undo="${audit[0].id}">Undo</button></div>`;
+  if (!plan.action) return `<div class="recovery"><b>Recovery</b><span class="muted">${esc(plan.runbook)}</span></div>`;
+  if (state.recoveryOpen !== c.rank) return `<button class="btn" data-recovery="${c.rank}">Plan recovery (${plural(items.length, 'customer')}) →</button>`;
+  return `<div class="recovery">
+    <b>Recovery plan · preview</b>
+    <span>${esc(plan.action)} for <b>${plural(items.length, 'payment')}</b> (${m(items.reduce((s, i) => s + i.amount, 0))}).</span>
+    <div class="table-wrap" style="max-height:180px"><table style="min-width:420px"><thead><tr><th>PAYMENT</th><th>ORDER</th><th>AMOUNT</th></tr></thead>
+    <tbody>${items.slice(0, 50).map((i) => `<tr><td class="mono">${esc(i.paymentId || '—')}</td><td class="mono">${esc(i.orderId || '—')}</td><td>${m(i.amount)}</td></tr>`).join('')}</tbody></table></div>
+    <span class="muted" style="font-size:13px">Paritas never moves money. Approving exports a file for your gateway's bulk tool, logs your name, and re-checks these IDs when new data arrives.</span>
+    <form class="approve" data-form="approve" data-rank="${c.rank}">
+      <input name="by" placeholder="Your name" aria-label="Your name" required maxlength="60">
+      <button class="btn btn-primary">Approve &amp; export</button>
+      <button type="button" class="link-btn" data-recovery="">Cancel</button>
+    </form>
+  </div>`;
+}
+
+function auditBlock() {
+  const a = loadAudit();
+  if (!a.length) return '';
+  const label = { approved: '<span class="pill pill-warn">Waiting for new data</span>', recovered: '<span class="pill pill-good">✓ Recovered</span>', escalated: '<span class="pill pill-bad">⚠ Escalate</span>', undone: '<span class="pill pill-locked">Undone</span>' };
+  return `<section class="card stack" style="gap:10px">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><h2 style="font-size:17px">Recovery audit log</h2><button class="link-btn" data-action="clear-audit" style="font-size:13px">Clear log</button></div>
+    <div class="table-wrap"><table style="min-width:680px"><thead><tr><th>WHEN</th><th>APPROVED BY</th><th>ACTION</th><th>AMOUNT</th><th>STATUS</th></tr></thead>
+    <tbody>${a.map((e) => `<tr><td class="mono">${new Date(e.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(e.by)}</td><td>${esc(e.action)} · ${plural(e.count, 'payment')}</td><td>${money(e.amount, e.currency)}</td><td>${label[e.status]}${e.check ? `<br><small class="muted">${e.check.resolved} resolved · ${e.check.still} still open${e.check.unseen ? ` · ${e.check.unseen} not in the new data yet` : ''}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>
+  </section>`;
+}
+
+function incidentReport() {
+  const r = state.report, t = r.trace, a = r.analysis;
+  const sev = t.severity;
+  const lines = [
+    `# Payment incident report`,
+    ``,
+    `**Severity:** ${sev.level}: ${sev.reason}`,
+    `**Money at risk:** ${m(a.totalAmount)} across ${plural(a.totalCount, 'issue')} (${a.orderCount} orders, ${a.paymentCount} payments checked)`,
+    `**Generated:** ${new Date().toISOString()} by Paritas (J.A.R.V.I.S. evidence engine). Customer IDs are not included.`,
+    ``,
+    `## Summary`,
+    t.causes.length ? t.causes.map((c) => `${c.rank}. ${c.title} (confidence: ${c.confidence}; ${plural(c.count, 'issue')}, ${m(c.amount)})`).join('\n') : 'No clear root cause found.',
+    ``,
+    `## Timeline`,
+    ...[...r.deploys.map((d) => [d.time, `Deploy ${deployName(d)} went live`]), ...t.causes.filter((c) => c.windowStart).flatMap((c) => [[c.windowStart, `Spike begins (#${c.rank})`], [c.windowEnd, `Spike ends (#${c.rank})`]])].sort((x, y) => x[0] - y[0]).map(([tt, txt]) => `- ${fmtTime(tt)} ${txt}`),
+    ``,
+    `## Root causes and evidence`,
+    ...t.causes.flatMap((c) => [
+      `### ${c.rank}. ${c.title}`,
+      `Confidence: **${c.confidence}**`,
+      ...c.evidence.map((e) => `- ${e}`),
+      ...(c.suspects?.length ? ['', '| Deploy | A | O | L | X | Score | Verdict |', '|---|---|---|---|---|---|---|', ...c.suspects.map((x) => `| ${deployName(x.deploy)} | ${x.terms.A} | ${x.terms.O} | ${x.terms.L} | ${x.terms.X} | ${x.score} | ${x.verdict} |`)] : []),
+      '', 'Fix:', '```', c.fix, '```', ''
+    ]),
+    `## Ruled out`,
+    ...(t.ruledOut.length ? t.ruledOut.map((x) => `- ${x.reason}`) : ['- Nothing to rule out.']),
+    ``,
+    `## Recovery`,
+    ...(loadAudit().filter((e) => e.fingerprint === state.fingerprint).map((e) => `- ${e.action}: ${plural(e.count, 'payment')}, ${money(e.amount, e.currency)}. Approved by ${e.by}, status: ${e.status}.`)),
+    `- Customer replies: use Customer lookup in Paritas for a ready reply per payment.`,
+    ``,
+    `## Follow-ups`,
+    `- Ship the fixes above and add a reconciliation job that runs every 10 minutes.`,
+    `- Send deploy events to Paritas (POST /api/deploys) so the next incident names its deploy in minutes.`
+  ];
+  return lines.join('\n');
+}
+
 function viewTrace() {
   const r = state.report;
   if (!r) return emptyState('Nothing to trace yet', 'Run a money check first. Root causes appear here, with evidence and fixes.');
@@ -349,12 +517,17 @@ function viewTrace() {
   return `<div class="stack" style="gap:18px">
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
       <div style="display:flex;flex-direction:column;gap:4px">
-        <h1 style="font-size:30px;font-weight:800">Why did this happen?</h1>
+        <h1 style="font-size:30px;font-weight:800;display:flex;gap:12px;align-items:center;flex-wrap:wrap">Why did this happen? ${sevBadge(t.severity)}</h1>
+        ${t.severity && t.severity.level !== 'OK' ? `<span style="font-size:14px;color:var(--ink2)">${esc(t.severity.reason)}</span>` : ''}
         <span class="muted">${t.causes.length ? `${plural(t.causes.length, 'root cause')} explain ${t.explainedCount} of ${plural(r.analysis.totalCount, 'issue')} (${m(t.explainedAmount)} of ${m(r.analysis.totalAmount)}).` : 'No clear root cause found.'}</span>
       </div>
-      <span class="badge-dark">J.A.R.V.I.S. engine · rules decide, AI explains</span>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn" data-action="report">Download incident report</button>
+        <span class="badge-dark">J.A.R.V.I.S. engine · rules decide, AI explains</span>
+      </div>
     </div>
     ${t.causes.length ? flowMap(r) : ''}
+    ${timelineBlock(r)}
     ${t.causes.map((c) => `<article class="card cause" id="cause-${c.rank}">
       <div class="cause-main">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
@@ -365,6 +538,8 @@ function viewTrace() {
         <h2>${esc(c.title)}</h2>
         <span class="eyebrow" style="font-size:12px">EVIDENCE</span>
         <ul>${c.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>
+        ${suspectsTable(c)}
+        ${recoveryBlock(r, c)}
       </div>
       <div class="cause-fix">
         <span class="eyebrow" style="font-size:12px">SUGGESTED FIX</span>
@@ -377,6 +552,7 @@ function viewTrace() {
       ${t.ruledOut.map((x) => `<span>${esc(x.reason)}</span>`).join('')}
       ${rest > 0 ? `<span>${plural(rest, 'issue')} ha${rest === 1 ? 's' : 've'} no clear cause and look${rest === 1 ? 's' : ''} random. Check your gateway's status page for those times.</span>` : ''}
     </section>` : ''}
+    ${auditBlock()}
     ${!r.deploys.length ? `<p class="callout callout-blue">Tip: add your deploy times on the Home tab and Paritas can name the deploy behind each problem.</p>` : ''}
   </div>`;
 }
@@ -454,6 +630,9 @@ function viewLab() {
   });
   const missed = L.revealed ? L.score.rows.filter((x) => !x.match).map((x) => `<tr><td class="muted">Not found</td><td>—</td><td>${esc(x.label)}</td><td><span class="pill pill-bad">✗ MISS</span></td></tr>`) : [];
   const decoys = L.report.trace.ruledOut.filter((x) => x.clean).map((x) => deployName(x.deploy));
+  const t = L.data.lab.truth.find((x) => x.fault === 'webhook_outage');
+  const near = t && t.hard ? L.report.deploys.find((d) => d.time > t.deploy.time && d.service !== 'checkout-api' && L.report.trace.causes.some((c) => c.suspects?.some((s) => s.deploy === d))) : null;
+  const hardNote = near ? `Hard day: <span class="mono">${esc(deployName(near))}</span> shipped after the culprit, right before the spike. “Blame the latest deploy” would have been wrong. The evidence score was not.` : '';
   return `<div class="stack" style="gap:18px">${head}
     <div class="row" style="gap:18px;align-items:flex-start">
       <section class="card stack" style="flex:3 1 640px;min-width:0;gap:12px">
@@ -475,11 +654,39 @@ function viewLab() {
         <span class="score">${L.revealed ? `${L.score.caught}/${L.score.total}` : `?/${L.score.total}`}</span>
         <span style="font-size:14px;color:var(--ink2)">${L.revealed ? `${L.score.caught === L.score.total && !L.score.falseAlarms.length ? 'Caught every hidden fault · 0 false alarms' : `${L.score.caught} caught · ${L.score.falseAlarms.length} false alarm${L.score.falseAlarms.length === 1 ? '' : 's'}`}` : 'Lock in to see how Paritas did.'}</span>
         <span class="muted" style="font-size:13px">Session: ${state.labCaught}/${state.labTotal} faults caught in ${plural(state.labRuns, 'run')}.</span>
+        <div class="signed">
+          <b>${L.revealed ? (L.verified ? '✓ Signature verified' : '✗ Signature does not match') : '🔒 Diagnosis signed'}</b>
+          <span class="mono" title="SHA-256 of the committed diagnosis">${L.commit.hash.slice(0, 16)}…${L.commit.hash.slice(-6)}</span>
+          <small class="muted">${L.revealed ? (L.verified ? 'The diagnosis was not changed after it was committed.' : 'The diagnosis changed after commit.') : `Committed at ${new Date(L.commit.committedAt).toLocaleTimeString('en-GB')}, before the truth is revealed.`}</small>
+          <button class="link-btn" data-action="copy-commit" style="font-size:13px;align-self:flex-start">Copy signed statement</button>
+        </div>
+        ${L.revealed && hardNote ? `<span style="font-size:13px;color:var(--ink2)">${hardNote}</span>` : ''}
         ${L.revealed && decoys.length ? `<span class="muted" style="font-size:13px">Decoy deploy${decoys.length > 1 ? 's' : ''} correctly ruled out: <span class="mono">${esc(decoys.join(', '))}</span></span>` : ''}
         <button class="btn" data-action="share-lab" ${L.revealed ? '' : 'disabled'}>Share my result</button>
       </aside>
     </div>
+    ${benchBlock()}
   </div>`;
+}
+
+function benchBlock() {
+  const b = state.bench;
+  const pct = (x, n) => (n ? Math.round((x / n) * 100) : 0) + '%';
+  return `<section class="card stack" style="gap:12px">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center">
+      <div style="display:flex;flex-direction:column;gap:4px"><h2 style="font-size:17px">Benchmark: the evidence score vs simple rules</h2>
+      <span class="muted" style="font-size:14px">Same blind sale days, same data. Which deploy broke checkout?</span></div>
+      <button class="btn btn-primary" data-action="bench">${b ? 'Run again' : 'Run 100 blind days'}</button>
+    </div>
+    ${b ? `<div class="table-wrap"><table style="min-width:560px">
+      <thead><tr><th>METHOD</th><th>ALL OUTAGE DAYS (${b.outageDays})</th><th>HARD DAYS (${b.hardDays})</th></tr></thead>
+      <tbody>
+        <tr class="win"><td><b>Paritas · J.A.R.V.I.S. evidence score</b></td><td><b>${b.paritas.deployRight}/${b.outageDays} · ${pct(b.paritas.deployRight, b.outageDays)}</b><div class="bar"><span style="width:${pct(b.paritas.deployRight, b.outageDays)}"></span></div></td><td><b>${b.paritas.hardRight}/${b.hardDays} · ${pct(b.paritas.hardRight, b.hardDays)}</b></td></tr>
+        ${BASELINES.map((x) => { const v = b.baselines[x.id]; return `<tr><td>${x.name}</td><td>${v.right}/${b.outageDays} · ${pct(v.right, b.outageDays)}<div class="bar bar-grey"><span style="width:${pct(v.right, b.outageDays)}"></span></div></td><td>${v.hardRight}/${b.hardDays} · ${pct(v.hardRight, b.hardDays)}</td></tr>`; }).join('')}
+      </tbody></table></div>
+      <p class="proof">Across ${b.days} days Paritas caught <b>${b.paritas.faultsCaught}/${b.paritas.faultsTotal}</b> hidden faults with <b>${b.paritas.falseAlarms}</b> false alarms. Synthetic data; weights fixed before testing.</p>`
+      : '<p class="muted" style="margin:0">Runs in your browser in about a second.</p>'}
+  </section>`;
 }
 
 // ---------- render ----------
@@ -606,7 +813,7 @@ function viewLive() {
       ${kpi('EVENTS RECEIVED', S ? S.received.toLocaleString('en-IN') : '0')}
       ${kpi('MONEY AT RISK', S?.ready ? mm(S.totalAmount) : '—', S?.ready && S.totalCount ? 'red' : '')}
       ${kpi('OPEN ISSUES', S?.ready ? S.totalCount : '—', S?.ready && S.totalCount ? 'red' : '')}
-      ${kpi('ROOT CAUSES', S?.ready ? causes.length : '—')}
+      ${kpi('SEVERITY', S?.ready && S.severity ? `<span class="sev sev-${S.severity}" style="font-size:20px">${S.severity}</span>` : '—')}
     </div>
 
     <div class="live-grid">
@@ -638,7 +845,9 @@ function viewLive() {
             <li>Razorpay signatures are checked when <span class="mono">RAZORPAY_WEBHOOK_SECRET</span> is set${S?.security ? (S.security.razorpaySigned ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
             <li>Stripe signatures are checked when <span class="mono">STRIPE_WEBHOOK_SECRET</span> is set${S?.security ? (S.security.stripeSigned ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
             <li>Your app and CI send <span class="mono">Authorization: Bearer</span> with <span class="mono">PARITAS_API_KEY</span>${S?.security ? (S.security.apiKey ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
-            <li>The dashboard shows totals only: no customer emails or phone numbers.</li>
+            <li>New root causes are posted to Slack when <span class="mono">ALERT_WEBHOOK_URL</span> is set${S?.security ? (S.security.alerts ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
+            <li>Emails and phone numbers in webhooks are replaced by a pseudonymous ID before storage.</li>
+            <li>The dashboard shows totals only: no customer contact details.</li>
           </ul>
         </div>
       </div>
@@ -674,6 +883,8 @@ $app.addEventListener('change', async (e) => {
 });
 
 $app.addEventListener('submit', (e) => {
+  const ap = e.target.closest('[data-form=approve]');
+  if (ap) { e.preventDefault(); approveRecovery(ap.dataset.rank, String(new FormData(ap).get('by') || '').trim()); return; }
   const form = e.target.closest('[data-form=lookup]');
   if (!form) return;
   e.preventDefault();
@@ -691,7 +902,8 @@ function newLab() {
   const seed = Math.floor(Math.random() * 1e9);
   const data = labDataset(seed);
   const res = runCheck({ ordersText: data.ordersText, paymentsText: data.paymentsText, deploysText: data.deploysText });
-  state.lab = { data, report: res.report, score: scoreLab(data.lab.truth, res.report.trace.causes), revealed: false };
+  // Commit (sign) the diagnosis before anyone sees the truth.
+  state.lab = { data, report: res.report, score: scoreLab(data.lab.truth, res.report.trace.causes), revealed: false, commit: commitDiagnosis(seed, res.report.trace.causes) };
 }
 
 $app.addEventListener('click', (e) => {
@@ -699,6 +911,8 @@ $app.addEventListener('click', (e) => {
   if (!t) return;
   const a = t.dataset.action;
   if (t.dataset.leak) { state.openLeak = state.openLeak === t.dataset.leak ? null : t.dataset.leak; render(); if (state.openLeak) document.getElementById('rows')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (t.dataset.recovery !== undefined) { state.recoveryOpen = t.dataset.recovery ? Number(t.dataset.recovery) : null; render(); return; }
+  if (t.dataset.undo) { undoRecovery(t.dataset.undo); return; }
   if (t.dataset.copyText) { copy(t.dataset.copyText, 'Copied'); return; }
   if (t.dataset.gotoCause) { document.getElementById('cause-' + t.dataset.gotoCause)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (t.dataset.lookup) { doLookup(t.dataset.lookup); return; }
@@ -707,6 +921,10 @@ $app.addEventListener('click', (e) => {
     case 'sample': loadSample(); break;
     case 'run': runUploaded(); break;
     case 'live-sim': liveSimulate(); break;
+    case 'report': download('paritas-incident-report.md', incidentReport()); toast('Incident report downloaded'); break;
+    case 'clear-audit': saveAudit([]); render(); break;
+    case 'bench': t.disabled = true; t.textContent = 'Running…'; setTimeout(() => { state.bench = runBenchmark(100, Math.floor(Math.random() * 1e6)); render(); }, 30); break;
+    case 'copy-commit': copy(`${state.lab.commit.statement}\nsha256: ${state.lab.commit.hash}`, 'Signed statement copied'); break;
     case 'live-reset': liveReset(); break;
     case 'live-open': liveOpen(); break;
     case 'clear-history': try { localStorage.removeItem(HISTORY_KEY); } catch { /* ignore */ } render(); toast('History cleared'); break;
@@ -732,7 +950,7 @@ $app.addEventListener('click', (e) => {
     case 'simulate': newLab(); render(); break;
     case 'reveal': {
       const L = state.lab; if (!L || L.revealed) break;
-      L.revealed = true; state.labRuns++; state.labCaught += L.score.caught; state.labTotal += L.score.total; render(); break;
+      L.revealed = true; L.verified = verifyCommit(L.commit); state.labRuns++; state.labCaught += L.score.caught; state.labTotal += L.score.total; render(); break;
     }
     case 'lab-open': {
       const d = state.lab.data;

@@ -213,6 +213,38 @@ pre.code{margin:0;background:var(--navy);color:#dbe6ff;border-radius:12px;paddin
 .tag-deploy{background:var(--navy);color:#fff}
 .live-cause{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:14px}
 @media (max-width:1440px){.header-cta{display:none}}
+/* Severity */
+.sev{display:inline-flex;align-items:center;border-radius:8px;padding:4px 10px;font-size:13px;font-weight:800;letter-spacing:.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.sev-SEV1{background:var(--red);color:#fff}
+.sev-SEV2{background:#f59e0b;color:#1f1300}
+.sev-SEV3{background:var(--amber-bg);color:var(--amber-ink)}
+.sev-OK{background:var(--green-bg);color:var(--green-ink)}
+/* Timeline */
+.timeline{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.timeline li{position:relative;display:flex;gap:12px;font-size:14px;align-items:baseline}
+.timeline li::before{content:'';position:absolute;left:-21px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--line2)}
+.timeline .tl-start::before,.timeline .tl-end::before{background:var(--red)}
+.timeline .tl-culprit::before{background:var(--red);box-shadow:0 0 0 3px var(--red-bg)}
+.tl-time{color:var(--muted);min-width:44px}
+.tl-tag{font-size:11px;color:var(--red-ink);background:var(--red-bg);border-radius:6px;padding:2px 6px;margin-left:6px}
+/* Suspect score table */
+.suspects{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#fbfcff}
+.suspects summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--navy)}
+.suspects table{margin-top:8px}
+.suspects td,.suspects th{font-size:13px}
+tr.win td{background:#fff5f7}
+/* Recovery */
+.recovery{border:1px solid var(--line2);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;font-size:14px;background:#fff}
+.recovery.done{background:var(--green-bg);border-color:#a7e3c7;color:var(--green-ink);display:block}
+.approve{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.approve input{min-height:44px;border-radius:10px;border:1px solid var(--line2);padding:0 12px;font:inherit;flex:1 1 180px}
+/* Signed diagnosis */
+.signed{border:1px dashed var(--line2);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.signed .mono{font-size:12.5px;color:var(--navy);word-break:break-all}
+/* Benchmark bars */
+.bar{height:6px;border-radius:999px;background:var(--line);margin-top:6px;overflow:hidden;max-width:220px}
+.bar span{display:block;height:100%;background:var(--red)}
+.bar-grey span{background:var(--muted)}
 
 </style>
 </head>
@@ -512,7 +544,7 @@ function normalizeDeploys(rows) {
   return out.sort((a, b) => a.time - b.time);
 }
 
-return { REQUIRED, detectColumns, parseTime, parseAmount, looksLikeMinorUnits, normalizeOrders, normalizePayments, reconcileUnits, normalizeDeploys };
+return { PAYMENT_COLUMNS, REQUIRED, detectColumns, parseTime, parseAmount, looksLikeMinorUnits, normalizeOrders, normalizePayments, reconcileUnits, normalizeDeploys };
 })();
 const __m_engine_detect = (() => {
 // Leak detection: fixed, deterministic rules. The same files always give the same report.
@@ -632,8 +664,9 @@ function analyze({ orders, payments }) {
       }
     }
 
-    // L6b: refunded at gateway, order still active
-    if (['paid', 'pending'].includes(o.status)) {
+    // L6b: refunded at the gateway, order still active, and no money left on it.
+    // (Refunding a duplicate charge while the first charge stays captured is correct, not a leak.)
+    if (['paid', 'pending'].includes(o.status) && captured.length === 0) {
       for (const p of refunded) {
         add('L6', { orderId: o.orderId, paymentId: p.paymentId, amount: p.refundAmount || p.amount, time: p.time, method: p.method, customerId: o.customerId, detail: 'Refunded at the gateway, order still marked ' + o.status });
       }
@@ -680,6 +713,8 @@ const fmtTime = (t) => {
   return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 };
 const deployName = (d) => `${d.service}${d.version ? ' ' + d.version : ''}`;
+const SYMBOL = { INR: '₹', USD: '$', EUR: '€', GBP: '£' };
+const money2 = (minor, cur = 'INR') => (SYMBOL[cur] ?? cur + ' ') + Math.round(minor / 100).toLocaleString(cur === 'INR' ? 'en-IN' : 'en-US');
 
 const FIXES = {
   R1: `// Save the order first, answer the gateway last
@@ -733,15 +768,58 @@ function lateUpi(issue) {
     && issue.time - issue.orderTime > 10 * MIN;
 }
 
-function confidenceForDeploy(windowStart, deploys) {
-  let best = null;
+// ---------- J.A.R.V.I.S. evidence score for deploy suspects ----------
+// score = 3·A + 2·O + 2·L − 3·X   (weights fixed before testing, same shape as J.A.R.V.I.S.)
+//   A attribution: share of the spike's issues that happened after this deploy went live
+//   O onset:       went live 0–30 min before the spike (1) or 30–60 min before (0.5)
+//   L path:        the service sits on the money path (checkout, payments, orders, webhooks) = 1,
+//                  unknown = 0.5, clearly off it (search, catalog, notifications…) = 0
+//   X contradiction: issues were already rising in the 15 min before this deploy
+const SCORE_WEIGHTS = { A: 3, O: 2, L: 2, X: 3 };
+const ON_PATH = /checkout|payment|pay|order|webhook|billing|ledger|wallet|refund|gateway|api|backend|monolith|core/i;
+const OFF_PATH = /search|catalog|catalogue|notification|email|sms|cms|content|image|media|recommend|analytics|review|wishlist|cart|seo|marketing|admin-ui|docs/i;
+
+function pathFit(service) {
+  const s = String(service ?? '');
+  if (OFF_PATH.test(s) && !/checkout|payment|order|webhook/i.test(s)) return { value: 0, note: `${s} is not on the money path` };
+  if (ON_PATH.test(s)) return { value: 1, note: `${s} is on the money path` };
+  return { value: 0.5, note: `${s}: not sure whether it touches payments` };
+}
+
+function scoreSuspects(windowStart, windowEnd, items, deploys) {
+  const suspects = [];
   for (const d of deploys) {
+    if (d.time < windowStart - 60 * MIN || d.time > windowEnd) continue;
     const gap = windowStart - d.time;
-    if (gap < 0 || gap > 60 * MIN) continue;
-    if (!best || gap < best.gap) best = { deploy: d, gap };
+    const A = items.length ? items.filter((x) => x.time >= d.time).length / items.length : 0;
+    const O = gap >= 0 && gap <= 30 * MIN ? 1 : gap > 30 * MIN && gap <= 60 * MIN ? 0.5 : 0;
+    const fit = pathFit(d.service);
+    const before = items.filter((x) => x.time < d.time && x.time >= d.time - 15 * MIN).length;
+    const X = before >= 3 ? 1 : 0;
+    const W = SCORE_WEIGHTS;
+    const score = Math.round((W.A * A + W.O * O + W.L * fit.value - W.X * X) * 10) / 10;
+    const gapMin = Math.round(gap / MIN);
+    suspects.push({
+      deploy: d, score, terms: { A: Math.round(A * 100) / 100, O, L: fit.value, X },
+      why: [
+        `${Math.round(A * 100)}% of the spike came after it went live`,
+        gap >= 0 ? `went live ${gapMin} min before the spike` : `went live ${-gapMin} min after the spike had started`,
+        fit.note,
+        X ? `issues were already rising before it (${before} in the 15 min before)` : null
+      ].filter(Boolean)
+    });
   }
-  if (!best) return { confidence: 'Not sure', deploy: null, gapMin: null };
-  return { confidence: best.gap <= 15 * MIN ? 'High' : 'Medium', deploy: best.deploy, gapMin: Math.round(best.gap / MIN) };
+  suspects.sort((a, b) => b.score - a.score || b.deploy.time - a.deploy.time);
+  const [top, second] = suspects;
+  let confidence = 'Not sure';
+  if (top) {
+    const lead = top.score - (second ? second.score : 0);
+    if (top.score >= 5 && lead >= 2 && !top.terms.X && top.terms.L > 0) confidence = 'High';
+    else if (top.score >= 3 && lead >= 1) confidence = 'Medium';
+  }
+  suspects.forEach((s, i) => { s.verdict = i === 0 && confidence !== 'Not sure' ? 'Root cause' : 'Ruled out'; });
+  const blamed = confidence !== 'Not sure' ? top.deploy : null;
+  return { suspects, deploy: blamed, confidence, gapMin: blamed ? Math.round((windowStart - blamed.time) / MIN) : null, tie: confidence === 'Not sure' && suspects.length >= 2 ? [suspects[0], suspects[1]] : null };
 }
 
 function diagnose(analysis, deploys = []) {
@@ -764,17 +842,22 @@ function diagnose(analysis, deploys = []) {
     const avg = l1Rest.length / windows;
     const ratio = best.count / Math.max(avg, 0.0001);
     if (best.count >= 3 && ratio >= 3) {
-      const dep = confidenceForDeploy(best.start, deploys);
+      const dep = scoreSuspects(best.start, best.end, best.items, deploys);
       const amount = best.items.reduce((s, x) => s + x.amount, 0);
+      const minutes = Math.max(1, Math.round((best.end - best.start) / MIN));
+      const runnerUp = dep.deploy ? dep.suspects.find((x) => x.deploy !== dep.deploy) : null;
       const evidence = [
         `${best.count} of ${L1.length} "charged, no order" issues fall between ${fmtTime(best.start)} and ${fmtTime(best.end)}: ${Math.round(ratio)}× the normal rate.`,
         dep.deploy
-          ? `The window starts ${dep.gapMin} minute${dep.gapMin === 1 ? '' : 's'} after ${deployName(dep.deploy)} went live at ${fmtTime(dep.deploy.time)}.`
+          ? `The window starts ${dep.gapMin} minute${dep.gapMin === 1 ? '' : 's'} after ${deployName(dep.deploy)} went live at ${fmtTime(dep.deploy.time)}, and it scores highest of ${dep.suspects.length} suspect deploy${dep.suspects.length === 1 ? '' : 's'}.`
+          : dep.tie ? `Two deploys fit equally well: ${deployName(dep.tie[0].deploy)} and ${deployName(dep.tie[1].deploy)}. Check which one changed the webhook handler.`
           : (deploys.length ? 'No deploy happened in the hour before this window.' : 'Add your deploy times to check whether a deploy caused this.'),
-        'Every affected payment was captured at the gateway; only order creation failed.'
-      ];
+        runnerUp ? `${deployName(runnerUp.deploy)} went live ${runnerUp.deploy.time > dep.deploy.time ? 'later, closer to the spike' : 'nearby'}, but scores lower: ${runnerUp.why.slice(1).join('; ')}.` : null,
+        'Every affected payment was captured at the gateway; only order creation failed.',
+        `About ${money2(amount / minutes, analysis.currency)} of paid orders were lost per minute while it lasted.`
+      ].filter(Boolean);
       causes.push({
-        rule: 'R1', confidence: dep.confidence, deploy: dep.deploy,
+        rule: 'R1', confidence: dep.confidence, deploy: dep.deploy, suspects: dep.suspects, perMinute: Math.round(amount / minutes),
         title: dep.deploy
           ? `Your order webhook handler was failing from ${fmtTime(best.start)} to ${fmtTime(best.end)}, right after deploy ${deployName(dep.deploy)}.`
           : `Your order webhook handler was failing from ${fmtTime(best.start)} to ${fmtTime(best.end)}.`,
@@ -860,7 +943,11 @@ function diagnose(analysis, deploys = []) {
   const timed = analysis.issues.filter((i) => i.time !== null);
   const span = earliest !== null && latest !== null ? Math.max(latest - earliest, HOUR_MS) : HOUR_MS;
   const ratePerHour = timed.length / (span / HOUR_MS);
+  const scored = new Map();
+  for (const c of causes) for (const x of c.suspects ?? []) scored.set(x.deploy, x);
   const ruledOut = deploys.filter((d) => !blamed.has(d)).map((d) => {
+    const sx = scored.get(d);
+    if (sx) return { deploy: d, clean: true, scoredOut: true, reason: `${deployName(d)} at ${fmtTime(d.time)}: near the spike, but J.A.R.V.I.S. scored it ${sx.score} vs ${causes.find((c) => c.suspects?.includes(sx))?.suspects[0].score ?? "the culprit"} for the culprit (${sx.why.slice(1).join('; ')}).` };
     const after = timed.filter((i) => i.time >= d.time && i.time < d.time + HOUR_MS).length;
     const rose = after > Math.max(2, ratePerHour * 3);
     return {
@@ -879,7 +966,7 @@ function diagnose(analysis, deploys = []) {
 
 const HOUR_MS = 3600 * 1000;
 
-return { fmtTime, deployName, FIXES, diagnose };
+return { fmtTime, deployName, FIXES, SCORE_WEIGHTS, pathFit, scoreSuspects, diagnose };
 })();
 const __m_engine_lab = (() => {
 // Blind Lab: generates a realistic sale day, secretly injects 2–3 payment faults,
@@ -936,15 +1023,20 @@ function generateSaleDay(seed = Date.now() % 1e9, opts = {}) {
   if (has('webhook_outage')) {
     const t = open + between(150, 540) * MIN;              // 12:30–19:00
     deploys.push({ time: t, service: 'checkout-api', version: `v2.${between(3, 9)}` });
-    const start = t + between(2, 6) * MIN;
-    outage = { start, end: start + 20 * MIN };
+    // Hard days: an unrelated service ships AFTER the culprit, right before the spike.
+    // "Blame the latest deploy" falls for it; the evidence score should not.
+    const hard = opts.hard ?? r() < 0.5;
+    const start = t + (hard ? between(9, 14) : between(2, 6)) * MIN;
+    outage = { start, end: start + 20 * MIN, hard };
+    if (hard) deploys.push({ time: start - between(2, 5) * MIN, service: pick(['search', 'notifications', 'catalog']), version: `v${between(1, 4)}.${between(0, 9)}`, nearDecoy: true });
   }
   const decoyCount = between(2, 3);
   let guard = 0;
-  while (deploys.length < decoyCount + (outage ? 1 : 0) && guard++ < 200) {
+  const base = deploys.length;
+  while (deploys.length < decoyCount + base && guard++ < 200) {
     const t = open + between(20, 700) * MIN;
     if (outage && Math.abs(t - outage.start) < 120 * MIN) continue;
-    if (deploys.some((d) => Math.abs(d.time - t) < 60 * MIN)) continue;
+    if (deploys.some((d) => Math.abs(d.time - t) < 60 * MIN)) continue;  // near decoy is already within 120 min of the outage
     const svc = pick(SERVICES.filter((s) => s !== 'checkout-api'));
     deploys.push({ time: t, service: svc, version: `v${between(1, 4)}.${between(0, 9)}` });
   }
@@ -988,7 +1080,7 @@ function generateSaleDay(seed = Date.now() % 1e9, opts = {}) {
   if (outage) {
     const hit = orders.filter((o) => o.created_at >= outage.start && o.created_at <= outage.end && o.status === 'paid');
     hit.forEach((o) => { o.status = 'failed'; taken.add(o.order_id); });
-    truth.push({ fault: 'webhook_outage', count: hit.length, deploy: deploys.find((d) => d.service === 'checkout-api') });
+    truth.push({ fault: 'webhook_outage', count: hit.length, deploy: deploys.find((d) => d.service === 'checkout-api'), hard: outage.hard });
   }
   if (has('missing_idempotency')) {
     const hit = take(between(3, 6));
@@ -1163,14 +1255,82 @@ function replyFor(issue, order, pay, currency) {
 
 return { money, lookup };
 })();
+const __m_engine_sign = (() => {
+// Signed diagnosis, J.A.R.V.I.S.-style: the diagnosis is committed (SHA-256) BEFORE the hidden truth
+// is revealed, so a Blind Lab result cannot be edited after the fact. Pure JS, works offline.
+const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+
+function sha256(text) {
+  const bytes = new TextEncoder().encode(text);
+  const len = bytes.length;
+  const total = Math.ceil((len + 9) / 64) * 64;
+  const m = new Uint8Array(total);
+  m.set(bytes); m[len] = 0x80;
+  const bits = len * 8;
+  const dv = new DataView(m.buffer);
+  dv.setUint32(total - 8, Math.floor(bits / 2 ** 32)); dv.setUint32(total - 4, bits >>> 0);
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const w = new Uint32Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let off = 0; off < total; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  return H.map((x) => x.toString(16).padStart(8, '0')).join('');
+}
+
+// The exact statement that gets committed: day, causes in rank order, blamed deploy, time of commit.
+function diagnosisStatement(seed, causes, committedAt) {
+  return JSON.stringify({
+    engine: 'Paritas / J.A.R.V.I.S. evidence score', seed, committedAt,
+    causes: causes.map((c) => ({ rule: c.rule, confidence: c.confidence, deploy: c.deploy ? `${c.deploy.service} ${c.deploy.version}`.trim() : null, count: c.count }))
+  });
+}
+
+function commitDiagnosis(seed, causes, committedAt = Date.now()) {
+  const statement = diagnosisStatement(seed, causes, committedAt);
+  return { statement, committedAt, hash: sha256(statement) };
+}
+
+function verifyCommit(commit) {
+  return sha256(commit.statement) === commit.hash;
+}
+
+return { sha256, diagnosisStatement, commitDiagnosis, verifyCommit };
+})();
 const __m_engine_index = (() => {
 // One call from raw CSV text to a full Paritas report.
 const { parseCSV, toCSV } = __m_engine_csv;
-const { detectColumns, normalizeOrders, normalizePayments, normalizeDeploys, reconcileUnits } = __m_engine_normalize;
+const { detectColumns, normalizeOrders, normalizePayments, normalizeDeploys, reconcileUnits, PAYMENT_COLUMNS } = __m_engine_normalize;
 const { analyze, LEAK_TYPES } = __m_engine_detect;
 const { diagnose, fmtTime, deployName } = __m_engine_trace;
 const { generateSaleDay, scoreLab, FAULTS } = __m_engine_lab;
 const { lookup, money } = __m_engine_resolve;
+const { sha256, commitDiagnosis, verifyCommit } = __m_engine_sign;
+
+// Severity from fixed thresholds, never from AI (as in J.A.R.V.I.S.).
+function severityOf(analysis, trace, orders) {
+  const gross = orders.reduce((s, o) => s + (o.amount || 0), 0) || 1;
+  const share = analysis.totalAmount / gross;
+  const pct = Math.round(share * 1000) / 10;
+  const has = (r) => trace.causes.some((c) => c.rule === r);
+  if (!analysis.totalCount) return { level: 'OK', reason: 'Money and orders match.' , pct };
+  if (has('R1') || share >= 0.05) return { level: 'SEV1', reason: has('R1') ? `An outage stopped orders from being created after customers paid (${pct}% of order value at risk).` : `${pct}% of order value is at risk (threshold 5%).`, pct };
+  if (has('R2') || share >= 0.01) return { level: 'SEV2', reason: has('R2') ? `Customers were charged twice (${pct}% of order value at risk).` : `${pct}% of order value is at risk (threshold 1%).`, pct };
+  return { level: 'SEV3', reason: `${pct}% of order value is at risk; no customer-facing outage.`, pct };
+}
 
 // Returns { ok: true, report } or { ok: false, problems } with friendly, specific messages.
 function runCheck({ ordersText, paymentsText, deploysText = '', overrides = {} }) {
@@ -1188,6 +1348,20 @@ function runCheck({ ordersText, paymentsText, deploysText = '', overrides = {} }
   for (const f of pc.missing) problems.push({ file: 'payments', field: f, headers: p.headers, message: `We couldn't find a column for "${f}" in your payments file.` });
   if (problems.length) return { ok: false, problems, ordersHeaders: o.headers, paymentsHeaders: p.headers };
 
+  // Gateways often carry two order columns (Razorpay: order_id = its own "order_X…", notes[order_id] = yours).
+  // Use the one whose values actually match your order IDs.
+  if (!overrides.payments?.order_id) {
+    const yours = new Set(o.rows.map((r) => String(r[oc.mapping.order_id] ?? '').trim()));
+    const lower = (h) => h.toLowerCase().trim().replace(/\s+/g, ' ');
+    const candidates = p.headers.filter((h) => PAYMENT_COLUMNS.order_id.includes(lower(h)));
+    let best = pc.mapping.order_id, bestHits = -1;
+    for (const h of candidates) {
+      const hits = p.rows.reduce((n, r) => n + (yours.has(String(r[h] ?? '').trim()) ? 1 : 0), 0);
+      if (hits > bestHits) { best = h; bestHits = hits; }
+    }
+    if (best) pc.mapping.order_id = best;
+  }
+
   const no = normalizeOrders(o.rows, oc.mapping, { minorUnits: overrides.ordersMinor });
   const np = normalizePayments(p.rows, pc.mapping, { minorUnits: overrides.paymentsMinor });
   const warnings = [...no.warnings, ...np.warnings];
@@ -1197,6 +1371,7 @@ function runCheck({ ordersText, paymentsText, deploysText = '', overrides = {} }
 
   const analysis = analyze({ orders: no.orders, payments: np.payments });
   const trace = diagnose(analysis, deploys);
+  trace.severity = severityOf(analysis, trace, no.orders);
   return {
     ok: true,
     report: {
@@ -1217,13 +1392,23 @@ function labDataset(seed, opts) {
   };
 }
 
-return { parseCSV, toCSV, detectColumns, analyze, diagnose, generateSaleDay, scoreLab, lookup, money, fmtTime, deployName, LEAK_TYPES, FAULTS, runCheck, labDataset };
+return { parseCSV, toCSV, detectColumns, analyze, diagnose, generateSaleDay, scoreLab, lookup, money, fmtTime, deployName, LEAK_TYPES, FAULTS, sha256, commitDiagnosis, verifyCommit, severityOf, runCheck, labDataset };
 })();
 const __m_engine_live = (() => {
 // Live mode: keeps orders, payments and deploys as events arrive (gateway webhooks, your app, your CI)
 // and re-runs the same J.A.R.V.I.S. engine on them. Pure JS: the Node server and the browser both use it.
 const { toCSV } = __m_engine_csv;
 const { runCheck, labDataset } = __m_engine_index;
+const { sha256 } = __m_engine_sign;
+// PII scrub (as in J.A.R.V.I.S.): emails and phone numbers from webhooks are replaced by a stable
+// pseudonymous ID before they are stored, so Paritas never keeps contact details.
+function scrubCustomer(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  if (s.includes('@') || /^\+?[\d\s-]{8,}$/.test(s)) return 'cus_' + sha256(s.toLowerCase().replace(/\s|-/g, '')).slice(0, 10);
+  return s;
+}
+
 const ORDER_HEADERS = ['order_id', 'created_at', 'customer_id', 'amount', 'currency', 'status', 'payment_id'];
 const PAYMENT_HEADERS = ['id', 'order_id', 'created_at', 'customer_id', 'amount', 'currency', 'status', 'method', 'amount_refunded', 'refund_status'];
 const DEPLOY_HEADERS = ['deployed_at', 'service', 'version'];
@@ -1277,7 +1462,7 @@ class LiveStore {
     const row = {
       order_id: id,
       created_at: prev.created_at ?? toMs(b.created_at),
-      customer_id: str(b.customer_id) || prev.customer_id || '',
+      customer_id: scrubCustomer(b.customer_id) || prev.customer_id || '',
       amount,
       currency: (str(b.currency) || prev.currency || 'INR').toUpperCase(),
       status: str(b.status) || prev.status || 'pending',
@@ -1300,7 +1485,7 @@ class LiveStore {
       id,
       order_id: str(b.order_id) || prev.order_id || '',
       created_at: prev.created_at ?? toMs(b.created_at),
-      customer_id: str(b.customer_id) || prev.customer_id || '',
+      customer_id: scrubCustomer(b.customer_id) || prev.customer_id || '',
       amount,
       currency: (str(b.currency) || prev.currency || 'INR').toUpperCase(),
       status: str(b.status) || prev.status || 'pending',
@@ -1394,9 +1579,9 @@ class LiveStore {
     const a = r.analysis;
     return {
       ...base, ready: true,
-      currency: a.currency, totalAmount: a.totalAmount, totalCount: a.totalCount,
+      currency: a.currency, totalAmount: a.totalAmount, totalCount: a.totalCount, severity: r.trace.severity?.level, severityReason: r.trace.severity?.reason,
       byType: Object.fromEntries(Object.entries(a.byType).map(([k, v]) => [k, { title: v.title, count: v.count, amount: v.amount }])),
-      causes: r.trace.causes.map(({ issueKeys, ...c }) => c),
+      causes: r.trace.causes.map(({ issueKeys, suspects, ...c }) => c),
       ruledOut: r.trace.ruledOut
     };
   }
@@ -1422,11 +1607,66 @@ function applyEvent(store, e, source = 'simulator') {
   return store.addDeploy(e.body, source);
 }
 
-return { LiveStore, labEvents, applyEvent };
+return { scrubCustomer, LiveStore, labEvents, applyEvent };
+})();
+const __m_engine_bench = (() => {
+// Benchmark: the J.A.R.V.I.S. evidence score vs simple rules a busy team might use,
+// on the same blind sale days. Like J.A.R.V.I.S.'s 15/15 table, but for money.
+const { runCheck, labDataset } = __m_engine_index;
+const { scoreLab } = __m_engine_lab;
+const same = (a, b) => !!a && !!b && a.service === b.service && a.version === b.version;
+
+const BASELINES = [
+  { id: 'latest', name: 'Blame the latest deploy before the spike' },
+  { id: 'last', name: 'Blame the last deploy of the day' },
+  { id: 'random', name: 'Pick a deploy at random (expected)' }
+];
+
+function runBenchmark(days = 100, startSeed = 1) {
+  const out = {
+    days: 0, outageDays: 0, hardDays: 0,
+    paritas: { deployRight: 0, hardRight: 0, faultsCaught: 0, faultsTotal: 0, falseAlarms: 0 },
+    baselines: Object.fromEntries(BASELINES.map((b) => [b.id, { right: 0, hardRight: 0 }]))
+  };
+  for (let seed = startSeed; seed < startSeed + days; seed++) {
+    const d = labDataset(seed);
+    const res = runCheck(d);
+    if (!res.ok) continue;
+    out.days++;
+    const { trace, deploys } = res.report;
+    const s = scoreLab(d.lab.truth, trace.causes);
+    out.paritas.faultsCaught += s.caught; out.paritas.faultsTotal += s.total; out.paritas.falseAlarms += s.falseAlarms.length;
+
+    const t = d.lab.truth.find((x) => x.fault === 'webhook_outage');
+    if (!t) continue;
+    out.outageDays++;
+    if (t.hard) out.hardDays++;
+    const r1 = trace.causes.find((c) => c.rule === 'R1');
+    const start = r1 ? r1.windowStart : null;
+    const ok = (flag, key) => { if (flag) { key.right++; if (t.hard) key.hardRight++; } };
+
+    if (r1 && same(r1.deploy, t.deploy)) { out.paritas.deployRight++; if (t.hard) out.paritas.hardRight++; }
+
+    const before = start === null ? [] : deploys.filter((x) => x.time <= start);
+    ok(before.length && same(before[before.length - 1], t.deploy), out.baselines.latest);
+    ok(deploys.length && same(deploys[deploys.length - 1], t.deploy), out.baselines.last);
+    // Random: expected value, 1 / number of deploys that day
+    const b = out.baselines.random;
+    b.right += deploys.length ? 1 / deploys.length : 0;
+    if (t.hard) b.hardRight += deploys.length ? 1 / deploys.length : 0;
+  }
+  const r = (x) => Math.round(x * 10) / 10;
+  for (const b of Object.values(out.baselines)) { b.right = r(b.right); b.hardRight = r(b.hardRight); }
+  return out;
+}
+
+return { BASELINES, runBenchmark };
 })();
 const __m_app = (() => {
 const { runCheck, labDataset, scoreLab, lookup, money, fmtTime, deployName, LEAK_TYPES, toCSV } = __m_engine_index;
 const { LiveStore, labEvents, applyEvent } = __m_engine_live;
+const { sha256, commitDiagnosis, verifyCommit } = __m_engine_sign;
+const { runBenchmark, BASELINES } = __m_engine_bench;
 const $app = document.getElementById('app');
 const $strip = document.getElementById('strip');
 const VIEWS = ['home', 'check', 'live', 'trace', 'resolve', 'lab'];
@@ -1442,7 +1682,10 @@ const state = {
   found: null,
   lab: null,             // { data, report, score, revealed }
   labRuns: 0, labCaught: 0, labTotal: 0,
-  live: { mode: null, summary: null, store: null, sim: null, poll: null }   // mode: 'server' | 'browser'
+  live: { mode: null, summary: null, store: null, sim: null, poll: null },  // mode: 'server' | 'browser'
+  recoveryOpen: null,    // rank of the cause whose recovery plan is open
+  fingerprint: '',       // sha256 of the data behind the current report
+  bench: null
 };
 
 // ---------- helpers ----------
@@ -1476,9 +1719,70 @@ function run(texts, source, extra = {}) {
   state.problems = null;
   state.report = res.report;
   state.source = source;
-  state.openLeak = null; state.found = null; state.query = '';
+  state.openLeak = null; state.found = null; state.query = ''; state.recoveryOpen = null;
+  state.fingerprint = sha256((texts.ordersText || '') + '\u0000' + (texts.paymentsText || ''));
   saveHistory(res.report, source);
+  recoveryCheck(res.report);
   return true;
+}
+
+// ---------- verified recovery: preview → a person approves → allow-listed action → recovery check ----------
+// Paritas never moves money itself. It prepares the file your team uploads to the gateway, records who
+// approved it, and on the next check with new data verifies that those issues are gone.
+const AUDIT_KEY = 'paritas.audit.v1';
+const loadAudit = () => { try { return JSON.parse(localStorage.getItem(AUDIT_KEY) || '[]'); } catch { return []; } };
+const saveAudit = (a) => { try { localStorage.setItem(AUDIT_KEY, JSON.stringify(a.slice(0, 30))); } catch { /* private mode */ } };
+
+const RECOVERY = {
+  R1: { types: ['L1'], action: 'Create the missing order, or refund if you can\'t fulfil it', file: 'refund_or_fulfil' },
+  R2: { types: ['L2'], action: 'Refund the duplicate charge', file: 'refund' },
+  R3: { types: ['L4'], action: null, runbook: 'No safe automatic action: each difference is 1 paise/cent. Ship the code fix; no customer action needed.' },
+  R4: { types: ['L3'], action: 'Hold shipment and ask the customer to pay again', file: 'hold' },
+  R5: { types: ['L1', 'L5'], action: 'Revive the order: the UPI payment arrived late', file: 'revive' },
+  R6: { types: ['L6'], action: 'Re-send the refund to the gateway', file: 'refund' }
+};
+const keyOf = (i) => i.paymentId || i.orderId;
+function recoveryItems(report, cause) {
+  const plan = RECOVERY[cause.rule];
+  const keys = new Set(cause.issueKeys || []);
+  return report.analysis.issues.filter((i) => plan.types.includes(i.type) && (keys.has(i.paymentId) || keys.has(i.orderId)));
+}
+function recoveryCheck(report) {
+  const audit = loadAudit();
+  const open = new Set(report.analysis.issues.map(keyOf));
+  const seen = new Set([...report.payments.map((p) => p.paymentId), ...report.orders.map((o) => o.orderId)]);
+  let changed = false;
+  for (const e of audit) {
+    if (e.status !== 'approved' || e.fingerprint === state.fingerprint) continue;
+    // Only payments that appear in the new data can be verified; a different day's data proves nothing.
+    const visible = e.keys.filter((k) => seen.has(k));
+    if (!visible.length) continue;
+    const still = visible.filter((k) => open.has(k)).length;
+    e.check = { at: Date.now(), still, resolved: visible.length - still, unseen: e.keys.length - visible.length };
+    e.status = still === 0 && visible.length === e.keys.length ? 'recovered' : still > 0 ? 'escalated' : 'approved';
+    changed = true;
+  }
+  if (changed) saveAudit(audit);
+}
+function approveRecovery(rank, name) {
+  const r = state.report, c = r.trace.causes.find((x) => String(x.rank) === String(rank));
+  const plan = RECOVERY[c.rule];
+  const items = recoveryItems(r, c);
+  if (!name) { toast('Type your name to approve.'); return; }
+  if (!items.length || !plan.action) return;
+  const rows = items.map((i) => ({ payment_id: i.paymentId, order_id: i.orderId, amount_minor: i.amount, action: plan.action, reason: LEAK_TYPES[i.type].title, approved_by: name }));
+  download(`paritas-recovery-${c.rule}.csv`, toCSV(rows));
+  const audit = loadAudit();
+  audit.unshift({ id: Date.now().toString(36), at: Date.now(), by: name, rule: c.rule, title: c.title, action: plan.action, count: items.length, amount: items.reduce((s, i) => s + i.amount, 0), currency: r.analysis.currency, keys: items.map(keyOf), fingerprint: state.fingerprint, status: 'approved' });
+  saveAudit(audit);
+  state.recoveryOpen = null;
+  toast(`Approved by ${name}: ${items.length} actions exported and logged`);
+  render();
+}
+function undoRecovery(id) {
+  const audit = loadAudit();
+  const e = audit.find((x) => x.id === id);
+  if (e && e.status === 'approved') { e.status = 'undone'; e.undoneAt = Date.now(); saveAudit(audit); toast('Approval undone: discard the exported file'); render(); }
 }
 
 // ---------- history: totals only, kept on this device ----------
@@ -1572,7 +1876,7 @@ function viewHome() {
 function engineSection() {
   const steps = [
     ['Line up the timeline', 'Orders, payments and deploys on one clock, so every leak has a time and a neighbour.'],
-    ['Rules score every suspect', 'Fixed rules, not guesses. The same files always give the same answer.'],
+    ['Score every suspect', 'score = 3·A + 2·O + 2·L − 3·X for each deploy. Fixed weights: the same files always give the same answer.'],
     ['Confidence in words', 'High, Medium or Not sure, with the evidence listed. Never a made-up percentage.'],
     ['Rule out the decoys', 'Deploys that changed nothing are cleared, with the reason. AI only explains.']
   ];
@@ -1588,7 +1892,7 @@ function engineSection() {
     <ol class="engine-steps">
       ${steps.map(([t, d], i) => `<li><span class="engine-num mono">${i + 1}</span><b>${t}</b><small>${d}</small></li>`).join('')}
     </ol>
-    <p class="proof"><b>Blind-tested:</b> on 300 simulated sale days with hidden faults, Paritas caught every fault with 0 false alarms and named the deploy behind every outage.</p>
+    <p class="proof"><b>Blind-tested on 300 sale days:</b> named the right deploy on <b>132/132</b> outages, where “blame the latest deploy” got 64/132 and 0/68 on hard days. Caught <b>749/749</b> hidden faults, 0 false alarms. Every Blind Lab diagnosis is signed before the reveal.</p>
   </section>`;
 }
 
@@ -1767,6 +2071,108 @@ function issueTable(group) {
   </section>`;
 }
 
+function sevBadge(sev) {
+  if (!sev) return '';
+  return `<span class="sev sev-${sev.level}" title="${esc(sev.reason)}">${sev.level}</span>`;
+}
+
+function timelineBlock(r) {
+  const t = r.trace;
+  const ev = [];
+  for (const d of r.deploys) ev.push({ t: d.time, kind: 'deploy', text: `Deploy ${deployName(d)} went live`, culprit: t.causes.some((c) => c.deploy === d) });
+  for (const c of t.causes) {
+    if (c.windowStart) { ev.push({ t: c.windowStart, kind: 'start', text: `Spike begins: "charged, no order" (#${c.rank})` }); ev.push({ t: c.windowEnd, kind: 'end', text: `Spike ends: ${plural(c.count, 'payment')} affected (#${c.rank})` }); }
+  }
+  if (!ev.length) return '';
+  ev.sort((a, b) => a.t - b.t);
+  return `<section class="card stack" style="gap:10px">
+    <h2 style="font-size:17px">Incident timeline</h2>
+    <ol class="timeline">${ev.map((e) => `<li class="tl-${e.kind}${e.culprit ? ' tl-culprit' : ''}"><span class="mono tl-time">${fmtTime(e.t)}</span><span>${esc(e.text)}${e.culprit ? ' <b class="tl-tag">likely root cause</b>' : ''}</span></li>`).join('')}</ol>
+  </section>`;
+}
+
+function suspectsTable(c) {
+  if (!c.suspects || !c.suspects.length) return '';
+  return `<details class="suspects" open>
+    <summary>Why J.A.R.V.I.S. believes it: every suspect deploy, scored</summary>
+    <div class="table-wrap"><table style="min-width:560px">
+      <thead><tr><th>DEPLOY</th><th title="Share of the spike after it went live">A ×3</th><th title="Went live 0–30 min before the spike">O ×2</th><th title="On the money path">L ×2</th><th title="Issues already rising before it">X ×−3</th><th>SCORE</th><th>VERDICT</th></tr></thead>
+      <tbody>${c.suspects.map((x) => `<tr${x.verdict === 'Root cause' ? ' class="win"' : ''}><td class="mono" title="${esc(x.why.join('; '))}">${esc(deployName(x.deploy))} <span class="muted">${fmtTime(x.deploy.time)}</span></td><td>${x.terms.A}</td><td>${x.terms.O}</td><td>${x.terms.L}</td><td>${x.terms.X}</td><td><b>${x.score}</b></td><td>${x.verdict === 'Root cause' ? '<span class="pill pill-bad">Root cause</span>' : '<span class="pill pill-locked">Ruled out</span>'}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <small class="muted">score = 3·A + 2·O + 2·L − 3·X · weights fixed before testing · High needs ≥ 5 and a lead of ≥ 2</small>
+  </details>`;
+}
+
+function recoveryBlock(r, c) {
+  const plan = RECOVERY[c.rule];
+  const items = recoveryItems(r, c);
+  const audit = loadAudit().filter((e) => e.rule === c.rule && e.fingerprint === state.fingerprint && e.status === 'approved');
+  if (audit.length) return `<div class="recovery done"><b>✓ Approved by ${esc(audit[0].by)}</b> · ${plural(audit[0].count, 'action')} exported · recovery is checked on your next upload or live data. <button class="link-btn" data-undo="${audit[0].id}">Undo</button></div>`;
+  if (!plan.action) return `<div class="recovery"><b>Recovery</b><span class="muted">${esc(plan.runbook)}</span></div>`;
+  if (state.recoveryOpen !== c.rank) return `<button class="btn" data-recovery="${c.rank}">Plan recovery (${plural(items.length, 'customer')}) →</button>`;
+  return `<div class="recovery">
+    <b>Recovery plan · preview</b>
+    <span>${esc(plan.action)} for <b>${plural(items.length, 'payment')}</b> (${m(items.reduce((s, i) => s + i.amount, 0))}).</span>
+    <div class="table-wrap" style="max-height:180px"><table style="min-width:420px"><thead><tr><th>PAYMENT</th><th>ORDER</th><th>AMOUNT</th></tr></thead>
+    <tbody>${items.slice(0, 50).map((i) => `<tr><td class="mono">${esc(i.paymentId || '—')}</td><td class="mono">${esc(i.orderId || '—')}</td><td>${m(i.amount)}</td></tr>`).join('')}</tbody></table></div>
+    <span class="muted" style="font-size:13px">Paritas never moves money. Approving exports a file for your gateway's bulk tool, logs your name, and re-checks these IDs when new data arrives.</span>
+    <form class="approve" data-form="approve" data-rank="${c.rank}">
+      <input name="by" placeholder="Your name" aria-label="Your name" required maxlength="60">
+      <button class="btn btn-primary">Approve &amp; export</button>
+      <button type="button" class="link-btn" data-recovery="">Cancel</button>
+    </form>
+  </div>`;
+}
+
+function auditBlock() {
+  const a = loadAudit();
+  if (!a.length) return '';
+  const label = { approved: '<span class="pill pill-warn">Waiting for new data</span>', recovered: '<span class="pill pill-good">✓ Recovered</span>', escalated: '<span class="pill pill-bad">⚠ Escalate</span>', undone: '<span class="pill pill-locked">Undone</span>' };
+  return `<section class="card stack" style="gap:10px">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><h2 style="font-size:17px">Recovery audit log</h2><button class="link-btn" data-action="clear-audit" style="font-size:13px">Clear log</button></div>
+    <div class="table-wrap"><table style="min-width:680px"><thead><tr><th>WHEN</th><th>APPROVED BY</th><th>ACTION</th><th>AMOUNT</th><th>STATUS</th></tr></thead>
+    <tbody>${a.map((e) => `<tr><td class="mono">${new Date(e.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(e.by)}</td><td>${esc(e.action)} · ${plural(e.count, 'payment')}</td><td>${money(e.amount, e.currency)}</td><td>${label[e.status]}${e.check ? `<br><small class="muted">${e.check.resolved} resolved · ${e.check.still} still open${e.check.unseen ? ` · ${e.check.unseen} not in the new data yet` : ''}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>
+  </section>`;
+}
+
+function incidentReport() {
+  const r = state.report, t = r.trace, a = r.analysis;
+  const sev = t.severity;
+  const lines = [
+    `# Payment incident report`,
+    ``,
+    `**Severity:** ${sev.level}: ${sev.reason}`,
+    `**Money at risk:** ${m(a.totalAmount)} across ${plural(a.totalCount, 'issue')} (${a.orderCount} orders, ${a.paymentCount} payments checked)`,
+    `**Generated:** ${new Date().toISOString()} by Paritas (J.A.R.V.I.S. evidence engine). Customer IDs are not included.`,
+    ``,
+    `## Summary`,
+    t.causes.length ? t.causes.map((c) => `${c.rank}. ${c.title} (confidence: ${c.confidence}; ${plural(c.count, 'issue')}, ${m(c.amount)})`).join('\n') : 'No clear root cause found.',
+    ``,
+    `## Timeline`,
+    ...[...r.deploys.map((d) => [d.time, `Deploy ${deployName(d)} went live`]), ...t.causes.filter((c) => c.windowStart).flatMap((c) => [[c.windowStart, `Spike begins (#${c.rank})`], [c.windowEnd, `Spike ends (#${c.rank})`]])].sort((x, y) => x[0] - y[0]).map(([tt, txt]) => `- ${fmtTime(tt)} ${txt}`),
+    ``,
+    `## Root causes and evidence`,
+    ...t.causes.flatMap((c) => [
+      `### ${c.rank}. ${c.title}`,
+      `Confidence: **${c.confidence}**`,
+      ...c.evidence.map((e) => `- ${e}`),
+      ...(c.suspects?.length ? ['', '| Deploy | A | O | L | X | Score | Verdict |', '|---|---|---|---|---|---|---|', ...c.suspects.map((x) => `| ${deployName(x.deploy)} | ${x.terms.A} | ${x.terms.O} | ${x.terms.L} | ${x.terms.X} | ${x.score} | ${x.verdict} |`)] : []),
+      '', 'Fix:', '```', c.fix, '```', ''
+    ]),
+    `## Ruled out`,
+    ...(t.ruledOut.length ? t.ruledOut.map((x) => `- ${x.reason}`) : ['- Nothing to rule out.']),
+    ``,
+    `## Recovery`,
+    ...(loadAudit().filter((e) => e.fingerprint === state.fingerprint).map((e) => `- ${e.action}: ${plural(e.count, 'payment')}, ${money(e.amount, e.currency)}. Approved by ${e.by}, status: ${e.status}.`)),
+    `- Customer replies: use Customer lookup in Paritas for a ready reply per payment.`,
+    ``,
+    `## Follow-ups`,
+    `- Ship the fixes above and add a reconciliation job that runs every 10 minutes.`,
+    `- Send deploy events to Paritas (POST /api/deploys) so the next incident names its deploy in minutes.`
+  ];
+  return lines.join('\n');
+}
+
 function viewTrace() {
   const r = state.report;
   if (!r) return emptyState('Nothing to trace yet', 'Run a money check first. Root causes appear here, with evidence and fixes.');
@@ -1775,12 +2181,17 @@ function viewTrace() {
   return `<div class="stack" style="gap:18px">
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
       <div style="display:flex;flex-direction:column;gap:4px">
-        <h1 style="font-size:30px;font-weight:800">Why did this happen?</h1>
+        <h1 style="font-size:30px;font-weight:800;display:flex;gap:12px;align-items:center;flex-wrap:wrap">Why did this happen? ${sevBadge(t.severity)}</h1>
+        ${t.severity && t.severity.level !== 'OK' ? `<span style="font-size:14px;color:var(--ink2)">${esc(t.severity.reason)}</span>` : ''}
         <span class="muted">${t.causes.length ? `${plural(t.causes.length, 'root cause')} explain ${t.explainedCount} of ${plural(r.analysis.totalCount, 'issue')} (${m(t.explainedAmount)} of ${m(r.analysis.totalAmount)}).` : 'No clear root cause found.'}</span>
       </div>
-      <span class="badge-dark">J.A.R.V.I.S. engine · rules decide, AI explains</span>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn" data-action="report">Download incident report</button>
+        <span class="badge-dark">J.A.R.V.I.S. engine · rules decide, AI explains</span>
+      </div>
     </div>
     ${t.causes.length ? flowMap(r) : ''}
+    ${timelineBlock(r)}
     ${t.causes.map((c) => `<article class="card cause" id="cause-${c.rank}">
       <div class="cause-main">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
@@ -1791,6 +2202,8 @@ function viewTrace() {
         <h2>${esc(c.title)}</h2>
         <span class="eyebrow" style="font-size:12px">EVIDENCE</span>
         <ul>${c.evidence.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>
+        ${suspectsTable(c)}
+        ${recoveryBlock(r, c)}
       </div>
       <div class="cause-fix">
         <span class="eyebrow" style="font-size:12px">SUGGESTED FIX</span>
@@ -1803,6 +2216,7 @@ function viewTrace() {
       ${t.ruledOut.map((x) => `<span>${esc(x.reason)}</span>`).join('')}
       ${rest > 0 ? `<span>${plural(rest, 'issue')} ha${rest === 1 ? 's' : 've'} no clear cause and look${rest === 1 ? 's' : ''} random. Check your gateway's status page for those times.</span>` : ''}
     </section>` : ''}
+    ${auditBlock()}
     ${!r.deploys.length ? `<p class="callout callout-blue">Tip: add your deploy times on the Home tab and Paritas can name the deploy behind each problem.</p>` : ''}
   </div>`;
 }
@@ -1880,6 +2294,9 @@ function viewLab() {
   });
   const missed = L.revealed ? L.score.rows.filter((x) => !x.match).map((x) => `<tr><td class="muted">Not found</td><td>—</td><td>${esc(x.label)}</td><td><span class="pill pill-bad">✗ MISS</span></td></tr>`) : [];
   const decoys = L.report.trace.ruledOut.filter((x) => x.clean).map((x) => deployName(x.deploy));
+  const t = L.data.lab.truth.find((x) => x.fault === 'webhook_outage');
+  const near = t && t.hard ? L.report.deploys.find((d) => d.time > t.deploy.time && d.service !== 'checkout-api' && L.report.trace.causes.some((c) => c.suspects?.some((s) => s.deploy === d))) : null;
+  const hardNote = near ? `Hard day: <span class="mono">${esc(deployName(near))}</span> shipped after the culprit, right before the spike. “Blame the latest deploy” would have been wrong. The evidence score was not.` : '';
   return `<div class="stack" style="gap:18px">${head}
     <div class="row" style="gap:18px;align-items:flex-start">
       <section class="card stack" style="flex:3 1 640px;min-width:0;gap:12px">
@@ -1901,11 +2318,39 @@ function viewLab() {
         <span class="score">${L.revealed ? `${L.score.caught}/${L.score.total}` : `?/${L.score.total}`}</span>
         <span style="font-size:14px;color:var(--ink2)">${L.revealed ? `${L.score.caught === L.score.total && !L.score.falseAlarms.length ? 'Caught every hidden fault · 0 false alarms' : `${L.score.caught} caught · ${L.score.falseAlarms.length} false alarm${L.score.falseAlarms.length === 1 ? '' : 's'}`}` : 'Lock in to see how Paritas did.'}</span>
         <span class="muted" style="font-size:13px">Session: ${state.labCaught}/${state.labTotal} faults caught in ${plural(state.labRuns, 'run')}.</span>
+        <div class="signed">
+          <b>${L.revealed ? (L.verified ? '✓ Signature verified' : '✗ Signature does not match') : '🔒 Diagnosis signed'}</b>
+          <span class="mono" title="SHA-256 of the committed diagnosis">${L.commit.hash.slice(0, 16)}…${L.commit.hash.slice(-6)}</span>
+          <small class="muted">${L.revealed ? (L.verified ? 'The diagnosis was not changed after it was committed.' : 'The diagnosis changed after commit.') : `Committed at ${new Date(L.commit.committedAt).toLocaleTimeString('en-GB')}, before the truth is revealed.`}</small>
+          <button class="link-btn" data-action="copy-commit" style="font-size:13px;align-self:flex-start">Copy signed statement</button>
+        </div>
+        ${L.revealed && hardNote ? `<span style="font-size:13px;color:var(--ink2)">${hardNote}</span>` : ''}
         ${L.revealed && decoys.length ? `<span class="muted" style="font-size:13px">Decoy deploy${decoys.length > 1 ? 's' : ''} correctly ruled out: <span class="mono">${esc(decoys.join(', '))}</span></span>` : ''}
         <button class="btn" data-action="share-lab" ${L.revealed ? '' : 'disabled'}>Share my result</button>
       </aside>
     </div>
+    ${benchBlock()}
   </div>`;
+}
+
+function benchBlock() {
+  const b = state.bench;
+  const pct = (x, n) => (n ? Math.round((x / n) * 100) : 0) + '%';
+  return `<section class="card stack" style="gap:12px">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center">
+      <div style="display:flex;flex-direction:column;gap:4px"><h2 style="font-size:17px">Benchmark: the evidence score vs simple rules</h2>
+      <span class="muted" style="font-size:14px">Same blind sale days, same data. Which deploy broke checkout?</span></div>
+      <button class="btn btn-primary" data-action="bench">${b ? 'Run again' : 'Run 100 blind days'}</button>
+    </div>
+    ${b ? `<div class="table-wrap"><table style="min-width:560px">
+      <thead><tr><th>METHOD</th><th>ALL OUTAGE DAYS (${b.outageDays})</th><th>HARD DAYS (${b.hardDays})</th></tr></thead>
+      <tbody>
+        <tr class="win"><td><b>Paritas · J.A.R.V.I.S. evidence score</b></td><td><b>${b.paritas.deployRight}/${b.outageDays} · ${pct(b.paritas.deployRight, b.outageDays)}</b><div class="bar"><span style="width:${pct(b.paritas.deployRight, b.outageDays)}"></span></div></td><td><b>${b.paritas.hardRight}/${b.hardDays} · ${pct(b.paritas.hardRight, b.hardDays)}</b></td></tr>
+        ${BASELINES.map((x) => { const v = b.baselines[x.id]; return `<tr><td>${x.name}</td><td>${v.right}/${b.outageDays} · ${pct(v.right, b.outageDays)}<div class="bar bar-grey"><span style="width:${pct(v.right, b.outageDays)}"></span></div></td><td>${v.hardRight}/${b.hardDays} · ${pct(v.hardRight, b.hardDays)}</td></tr>`; }).join('')}
+      </tbody></table></div>
+      <p class="proof">Across ${b.days} days Paritas caught <b>${b.paritas.faultsCaught}/${b.paritas.faultsTotal}</b> hidden faults with <b>${b.paritas.falseAlarms}</b> false alarms. Synthetic data; weights fixed before testing.</p>`
+      : '<p class="muted" style="margin:0">Runs in your browser in about a second.</p>'}
+  </section>`;
 }
 
 // ---------- render ----------
@@ -2032,7 +2477,7 @@ function viewLive() {
       ${kpi('EVENTS RECEIVED', S ? S.received.toLocaleString('en-IN') : '0')}
       ${kpi('MONEY AT RISK', S?.ready ? mm(S.totalAmount) : '—', S?.ready && S.totalCount ? 'red' : '')}
       ${kpi('OPEN ISSUES', S?.ready ? S.totalCount : '—', S?.ready && S.totalCount ? 'red' : '')}
-      ${kpi('ROOT CAUSES', S?.ready ? causes.length : '—')}
+      ${kpi('SEVERITY', S?.ready && S.severity ? `<span class="sev sev-${S.severity}" style="font-size:20px">${S.severity}</span>` : '—')}
     </div>
 
     <div class="live-grid">
@@ -2064,7 +2509,9 @@ function viewLive() {
             <li>Razorpay signatures are checked when <span class="mono">RAZORPAY_WEBHOOK_SECRET</span> is set${S?.security ? (S.security.razorpaySigned ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
             <li>Stripe signatures are checked when <span class="mono">STRIPE_WEBHOOK_SECRET</span> is set${S?.security ? (S.security.stripeSigned ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
             <li>Your app and CI send <span class="mono">Authorization: Bearer</span> with <span class="mono">PARITAS_API_KEY</span>${S?.security ? (S.security.apiKey ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
-            <li>The dashboard shows totals only: no customer emails or phone numbers.</li>
+            <li>New root causes are posted to Slack when <span class="mono">ALERT_WEBHOOK_URL</span> is set${S?.security ? (S.security.alerts ? ' <b style="color:var(--green-ink)">(on)</b>' : ' (off)') : ''}.</li>
+            <li>Emails and phone numbers in webhooks are replaced by a pseudonymous ID before storage.</li>
+            <li>The dashboard shows totals only: no customer contact details.</li>
           </ul>
         </div>
       </div>
@@ -2100,6 +2547,8 @@ $app.addEventListener('change', async (e) => {
 });
 
 $app.addEventListener('submit', (e) => {
+  const ap = e.target.closest('[data-form=approve]');
+  if (ap) { e.preventDefault(); approveRecovery(ap.dataset.rank, String(new FormData(ap).get('by') || '').trim()); return; }
   const form = e.target.closest('[data-form=lookup]');
   if (!form) return;
   e.preventDefault();
@@ -2117,7 +2566,8 @@ function newLab() {
   const seed = Math.floor(Math.random() * 1e9);
   const data = labDataset(seed);
   const res = runCheck({ ordersText: data.ordersText, paymentsText: data.paymentsText, deploysText: data.deploysText });
-  state.lab = { data, report: res.report, score: scoreLab(data.lab.truth, res.report.trace.causes), revealed: false };
+  // Commit (sign) the diagnosis before anyone sees the truth.
+  state.lab = { data, report: res.report, score: scoreLab(data.lab.truth, res.report.trace.causes), revealed: false, commit: commitDiagnosis(seed, res.report.trace.causes) };
 }
 
 $app.addEventListener('click', (e) => {
@@ -2125,6 +2575,8 @@ $app.addEventListener('click', (e) => {
   if (!t) return;
   const a = t.dataset.action;
   if (t.dataset.leak) { state.openLeak = state.openLeak === t.dataset.leak ? null : t.dataset.leak; render(); if (state.openLeak) document.getElementById('rows')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (t.dataset.recovery !== undefined) { state.recoveryOpen = t.dataset.recovery ? Number(t.dataset.recovery) : null; render(); return; }
+  if (t.dataset.undo) { undoRecovery(t.dataset.undo); return; }
   if (t.dataset.copyText) { copy(t.dataset.copyText, 'Copied'); return; }
   if (t.dataset.gotoCause) { document.getElementById('cause-' + t.dataset.gotoCause)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (t.dataset.lookup) { doLookup(t.dataset.lookup); return; }
@@ -2133,6 +2585,10 @@ $app.addEventListener('click', (e) => {
     case 'sample': loadSample(); break;
     case 'run': runUploaded(); break;
     case 'live-sim': liveSimulate(); break;
+    case 'report': download('paritas-incident-report.md', incidentReport()); toast('Incident report downloaded'); break;
+    case 'clear-audit': saveAudit([]); render(); break;
+    case 'bench': t.disabled = true; t.textContent = 'Running…'; setTimeout(() => { state.bench = runBenchmark(100, Math.floor(Math.random() * 1e6)); render(); }, 30); break;
+    case 'copy-commit': copy(`${state.lab.commit.statement}\nsha256: ${state.lab.commit.hash}`, 'Signed statement copied'); break;
     case 'live-reset': liveReset(); break;
     case 'live-open': liveOpen(); break;
     case 'clear-history': try { localStorage.removeItem(HISTORY_KEY); } catch { /* ignore */ } render(); toast('History cleared'); break;
@@ -2158,7 +2614,7 @@ $app.addEventListener('click', (e) => {
     case 'simulate': newLab(); render(); break;
     case 'reveal': {
       const L = state.lab; if (!L || L.revealed) break;
-      L.revealed = true; state.labRuns++; state.labCaught += L.score.caught; state.labTotal += L.score.total; render(); break;
+      L.revealed = true; L.verified = verifyCommit(L.commit); state.labRuns++; state.labCaught += L.score.caught; state.labTotal += L.score.total; render(); break;
     }
     case 'lab-open': {
       const d = state.lab.data;

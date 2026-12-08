@@ -68,3 +68,28 @@ test('Customer lookup finds a charged-no-order payment and drafts a reply', () =
     return;
   }
 });
+
+test('Benchmark: evidence score names the culprit deploy on every outage day; "latest deploy" fails on hard days', async () => {
+  const { runBenchmark } = await import('../src/engine/bench.js');
+  const b = runBenchmark(120, 1);
+  assert.ok(b.hardDays > 10);
+  assert.equal(b.paritas.deployRight, b.outageDays);
+  assert.equal(b.paritas.hardRight, b.hardDays);
+  assert.equal(b.baselines.latest.hardRight, 0);
+});
+
+test('Signed diagnosis: SHA-256 commit verifies, and any edit breaks it', async () => {
+  const { commitDiagnosis, verifyCommit } = await import('../src/engine/sign.js');
+  const { createHash } = await import('node:crypto');
+  const c = commitDiagnosis(42, [{ rule: 'R1', confidence: 'High', deploy: { service: 'checkout-api', version: 'v2.6' }, count: 9 }], 1);
+  assert.equal(c.hash, createHash('sha256').update(c.statement).digest('hex'));
+  assert.ok(verifyCommit(c));
+  assert.ok(!verifyCommit({ ...c, statement: c.statement.replace('R1', 'R2') }));
+});
+
+test('Severity uses fixed thresholds', () => {
+  const d = labDataset(5, { faults: ['webhook_outage'] });
+  assert.equal(runCheck(d).report.trace.severity.level, 'SEV1');
+  const f = labDataset(5, { faults: ['float_bug'] });
+  assert.equal(runCheck(f).report.trace.severity.level, 'SEV3');
+});

@@ -84,3 +84,24 @@ test('signature helpers', () => {
   assert.equal(verifyStripe('x', `t=${t},v1=${v1}`, 's', t * 1000), true);
   assert.equal(verifyStripe('x', `t=${t},v1=${v1}`, 's', (t + 600) * 1000), false);
 });
+
+test('server: posts one alert per new root cause to ALERT_WEBHOOK_URL; webhook emails are scrubbed', async () => {
+  const { createServer } = await import('node:http');
+  const got = [];
+  const hook = createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { got.push(JSON.parse(b)); res.end('ok'); }); });
+  await new Promise((ok) => hook.listen(0, '127.0.0.1', ok));
+  const s = await start({ ALERT_WEBHOOK_URL: `http://127.0.0.1:${hook.address().port}/` });
+  try {
+    await post(s.base + '/api/simulate', { seed: 777 });
+    for (let i = 0; i < 100 && got.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 2600));
+    assert.ok(got.length >= 1, 'no alert');
+    assert.match(got[0].text, /Paritas/);
+    const keys = got.map((g) => g.text.split('\n')[0]);
+    assert.equal(new Set(keys).size, keys.length, 'duplicate alerts');
+
+    const rz = { event: 'payment.captured', payload: { payment: { entity: { id: 'pay_P1', amount: 100, currency: 'INR', status: 'captured', email: 'Asha@Example.com', notes: { order_id: 'O1' } } } } };
+    await post(s.base + '/api/webhooks/razorpay', rz);
+    assert.match(s.store.payments.get('pay_P1').customer_id, /^cus_[0-9a-f]{10}$/);
+  } finally { await s.close(); await new Promise((ok) => hook.close(ok)); }
+});

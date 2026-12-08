@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
-const order = ['src/engine/csv.js', 'src/engine/normalize.js', 'src/engine/detect.js', 'src/engine/trace.js', 'src/engine/lab.js', 'src/engine/resolve.js', 'src/engine/index.js', 'src/engine/live.js', 'src/app.js'];
+const order = ['src/engine/csv.js', 'src/engine/normalize.js', 'src/engine/detect.js', 'src/engine/trace.js', 'src/engine/lab.js', 'src/engine/resolve.js', 'src/engine/sign.js', 'src/engine/index.js', 'src/engine/live.js', 'src/engine/bench.js', 'src/app.js'];
 const varOf = (p) => '__m_' + p.replace(/^src\//, '').replace(/\.js$/, '').replace(/[^a-z0-9]/gi, '_');
 
 let js = '';

@@ -11,6 +11,9 @@
 //   POST /api/simulate            stream a simulated sale day with hidden faults
 //   POST /api/reset               clear live data
 //
+// Alerts: set ALERT_WEBHOOK_URL (a Slack incoming webhook, or anything that accepts {"text": ...}) and
+// Paritas posts once for every new root cause it finds in live data.
+//
 // If PARITAS_API_KEY is set, /api/orders, /api/payments, /api/deploys, /api/reset and /api/export need
 // "Authorization: Bearer <key>".
 import { createServer } from 'node:http';
@@ -53,8 +56,31 @@ export function createParitasServer({ dataFile = process.env.PARITAS_DATA || joi
   const store = new LiveStore(snapshot);
   let sim = null; // { timer, total, sent, faults }
   let saveTimer = null;
+  let alertTimer = null;
+  const alerted = new Set();
+  const alertsSent = [];
+
+  // One message per new root cause, sent at most every 2 s (events arrive in bursts).
+  const checkAlerts = () => {
+    if (!env.ALERT_WEBHOOK_URL || alertTimer) return;
+    alertTimer = setTimeout(async () => {
+      alertTimer = null;
+      const sum = store.summary();
+      if (!sum.ready) return;
+      for (const c of sum.causes) {
+        const key = c.rule + '|' + (c.deploy ? c.deploy.service + ' ' + c.deploy.version : '');
+        if (alerted.has(key)) continue;
+        alerted.add(key);
+        const text = `:rotating_light: *Paritas ${sum.severity ?? ''}*: ${c.title}\nConfidence: ${c.confidence} · ${c.count} payment${c.count === 1 ? '' : 's'} affected so far.\nEvidence: ${c.evidence[0]}`;
+        alertsSent.push({ at: Date.now(), key, text });
+        try { await fetch(env.ALERT_WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }); }
+        catch (e) { console.error('Alert failed:', e.message); }
+      }
+    }, 2000);
+  };
 
   const save = () => {
+    checkAlerts();
     if (!dataFile || saveTimer) return;
     saveTimer = setTimeout(async () => {
       saveTimer = null;
@@ -94,7 +120,7 @@ export function createParitasServer({ dataFile = process.env.PARITAS_DATA || joi
     if (m === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST' }); res.end(); return; }
     if (path === '/api/health' && m === 'GET') return send(res, 200, { ok: true, service: 'paritas', engine: 'J.A.R.V.I.S.', live: true });
     if (path === '/api/live' && m === 'GET') {
-      return send(res, 200, { ...store.summary(), simulation: sim ? { running: !!sim.timer, sent: sim.sent, total: sim.total } : null, security: { razorpaySigned: !!env.RAZORPAY_WEBHOOK_SECRET, stripeSigned: !!env.STRIPE_WEBHOOK_SECRET, apiKey: !!env.PARITAS_API_KEY } });
+      return send(res, 200, { ...store.summary(), simulation: sim ? { running: !!sim.timer, sent: sim.sent, total: sim.total } : null, security: { razorpaySigned: !!env.RAZORPAY_WEBHOOK_SECRET, stripeSigned: !!env.STRIPE_WEBHOOK_SECRET, apiKey: !!env.PARITAS_API_KEY, alerts: !!env.ALERT_WEBHOOK_URL }, alerts: alertsSent.slice(-5).reverse() });
     }
     if (m !== 'POST' && path !== '/api/export') return send(res, 405, { error: 'Use POST' });
 
@@ -146,7 +172,7 @@ export function createParitasServer({ dataFile = process.env.PARITAS_DATA || joi
       send(res, e.code === 400 ? 400 : 422, { error: e.message });
     }
   });
-  server.on('close', () => { if (sim?.timer) clearInterval(sim.timer); if (saveTimer) clearTimeout(saveTimer); });
+  server.on('close', () => { if (sim?.timer) clearInterval(sim.timer); if (saveTimer) clearTimeout(saveTimer); if (alertTimer) clearTimeout(alertTimer); });
   return { server, store };
 }
 

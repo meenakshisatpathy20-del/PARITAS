@@ -115,8 +115,9 @@ export function analyze({ orders, payments }) {
       }
     }
 
-    // L6b: refunded at gateway, order still active
-    if (['paid', 'pending'].includes(o.status)) {
+    // L6b: refunded at the gateway, order still active, and no money left on it.
+    // (Refunding a duplicate charge while the first charge stays captured is correct, not a leak.)
+    if (['paid', 'pending'].includes(o.status) && captured.length === 0) {
       for (const p of refunded) {
         add('L6', { orderId: o.orderId, paymentId: p.paymentId, amount: p.refundAmount || p.amount, time: p.time, method: p.method, customerId: o.customerId, detail: 'Refunded at the gateway, order still marked ' + o.status });
       }

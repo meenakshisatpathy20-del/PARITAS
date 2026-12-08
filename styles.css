@@ -203,3 +203,35 @@ pre.code{margin:0;background:var(--navy);color:#dbe6ff;border-radius:12px;paddin
 .tag-deploy{background:var(--navy);color:#fff}
 .live-cause{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:14px}
 @media (max-width:1440px){.header-cta{display:none}}
+/* Severity */
+.sev{display:inline-flex;align-items:center;border-radius:8px;padding:4px 10px;font-size:13px;font-weight:800;letter-spacing:.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.sev-SEV1{background:var(--red);color:#fff}
+.sev-SEV2{background:#f59e0b;color:#1f1300}
+.sev-SEV3{background:var(--amber-bg);color:var(--amber-ink)}
+.sev-OK{background:var(--green-bg);color:var(--green-ink)}
+/* Timeline */
+.timeline{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.timeline li{position:relative;display:flex;gap:12px;font-size:14px;align-items:baseline}
+.timeline li::before{content:'';position:absolute;left:-21px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--line2)}
+.timeline .tl-start::before,.timeline .tl-end::before{background:var(--red)}
+.timeline .tl-culprit::before{background:var(--red);box-shadow:0 0 0 3px var(--red-bg)}
+.tl-time{color:var(--muted);min-width:44px}
+.tl-tag{font-size:11px;color:var(--red-ink);background:var(--red-bg);border-radius:6px;padding:2px 6px;margin-left:6px}
+/* Suspect score table */
+.suspects{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#fbfcff}
+.suspects summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--navy)}
+.suspects table{margin-top:8px}
+.suspects td,.suspects th{font-size:13px}
+tr.win td{background:#fff5f7}
+/* Recovery */
+.recovery{border:1px solid var(--line2);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;font-size:14px;background:#fff}
+.recovery.done{background:var(--green-bg);border-color:#a7e3c7;color:var(--green-ink);display:block}
+.approve{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.approve input{min-height:44px;border-radius:10px;border:1px solid var(--line2);padding:0 12px;font:inherit;flex:1 1 180px}
+/* Signed diagnosis */
+.signed{border:1px dashed var(--line2);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.signed .mono{font-size:12.5px;color:var(--navy);word-break:break-all}
+/* Benchmark bars */
+.bar{height:6px;border-radius:999px;background:var(--line);margin-top:6px;overflow:hidden;max-width:220px}
+.bar span{display:block;height:100%;background:var(--red)}
+.bar-grey span{background:var(--muted)}

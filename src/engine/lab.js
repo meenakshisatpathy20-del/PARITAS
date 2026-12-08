@@ -52,15 +52,20 @@ export function generateSaleDay(seed = Date.now() % 1e9, opts = {}) {
   if (has('webhook_outage')) {
     const t = open + between(150, 540) * MIN;              // 12:30–19:00
     deploys.push({ time: t, service: 'checkout-api', version: `v2.${between(3, 9)}` });
-    const start = t + between(2, 6) * MIN;
-    outage = { start, end: start + 20 * MIN };
+    // Hard days: an unrelated service ships AFTER the culprit, right before the spike.
+    // "Blame the latest deploy" falls for it; the evidence score should not.
+    const hard = opts.hard ?? r() < 0.5;
+    const start = t + (hard ? between(9, 14) : between(2, 6)) * MIN;
+    outage = { start, end: start + 20 * MIN, hard };
+    if (hard) deploys.push({ time: start - between(2, 5) * MIN, service: pick(['search', 'notifications', 'catalog']), version: `v${between(1, 4)}.${between(0, 9)}`, nearDecoy: true });
   }
   const decoyCount = between(2, 3);
   let guard = 0;
-  while (deploys.length < decoyCount + (outage ? 1 : 0) && guard++ < 200) {
+  const base = deploys.length;
+  while (deploys.length < decoyCount + base && guard++ < 200) {
     const t = open + between(20, 700) * MIN;
     if (outage && Math.abs(t - outage.start) < 120 * MIN) continue;
-    if (deploys.some((d) => Math.abs(d.time - t) < 60 * MIN)) continue;
+    if (deploys.some((d) => Math.abs(d.time - t) < 60 * MIN)) continue;  // near decoy is already within 120 min of the outage
     const svc = pick(SERVICES.filter((s) => s !== 'checkout-api'));
     deploys.push({ time: t, service: svc, version: `v${between(1, 4)}.${between(0, 9)}` });
   }
@@ -104,7 +109,7 @@ export function generateSaleDay(seed = Date.now() % 1e9, opts = {}) {
   if (outage) {
     const hit = orders.filter((o) => o.created_at >= outage.start && o.created_at <= outage.end && o.status === 'paid');
     hit.forEach((o) => { o.status = 'failed'; taken.add(o.order_id); });
-    truth.push({ fault: 'webhook_outage', count: hit.length, deploy: deploys.find((d) => d.service === 'checkout-api') });
+    truth.push({ fault: 'webhook_outage', count: hit.length, deploy: deploys.find((d) => d.service === 'checkout-api'), hard: outage.hard });
   }
   if (has('missing_idempotency')) {
     const hit = take(between(3, 6));
