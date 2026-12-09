@@ -6,6 +6,15 @@ Paritas finds money that silently went wrong between your orders and your paymen
 
 Built for Santai Hack Week 2026.
 
+| | |
+|---|---|
+| 🎥 **Demo video (3 min)** | https://youtu.be/IxYuKnz4cB4 |
+| 🌐 **Live app** | https://margin-employer-herald-proven.artifacts.sant.ai |
+| 🧩 **Santai codebase** | https://hub.sant.ai/base/1101 |
+| 📚 **Knowledge Base** | [Paritas Payment Leak Playbook](https://hub.sant.ai/base/1104) (attached to the codebase and the agent) |
+| 🤖 **Agent** | Paritas Assistant (on Santai, answers from the playbook) |
+| 🎯 **Try it in 30 s** | [Beat the engine: on-call drill](https://margin-employer-herald-proven.artifacts.sant.ai/#lab/1004) |
+
 ## Build it on Santai
 Start with [`santai/00-START-HERE.md`](santai/00-START-HERE.md).
 
